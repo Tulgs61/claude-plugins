@@ -413,3 +413,29 @@ version `<version>` is tagged `<name>--v<version>`.
 - Local server bound to `127.0.0.1` only, with Host and Origin checks, `POST`-only picks, bounded input,
   served files confined to the loop directory, and automatic exit after 30 idle minutes or 4 hours.
 - No hooks: nothing runs unless the skill is invoked.
+
+## topics
+
+### [0.1.0] - 2026-12-08
+
+#### Added
+
+- A topics list per repository, `TOPICS.md` at the root of the main checkout and shared by its
+  worktrees: topics, features and steps as a nested Markdown checklist that the user and Claude both
+  edit.
+- A side panel with fold and unfold, tick, add, rename, delete with a confirmation, and a status chip per
+  issue or PR link. `/topics [add <text> | prune | undo | refresh]` opens it.
+- The `mcp__topics__topics` tool for Claude (`list`, `add`, `check`, `uncheck`, `rename`, `remove`,
+  `prune`), a system prompt section with the rules while the file exists, and a note with the changed
+  list ahead of the next prompt when someone else edited it.
+- Live GitHub (`gh`) and GitLab (`glab`) state for `#n` and `!n` tokens, and entries that tick
+  themselves once all their links are merged or closed. Only `github.com`, `gitlab.com` and the hosts
+  listed in the `forgeHosts` setting are asked.
+- Version-checked writes that re-apply an edit after a concurrent write, edits by path checked against
+  the entry's text, and `/topics undo` after a delete or prune while nothing else changed since.
+- The `/topics:show` skill as a fallback where the panel and tool do not load.
+
+#### Security
+
+- A `TOPICS.md` that is a symbolic link, not a regular file, or resolves outside the repository root is
+  never read or written.

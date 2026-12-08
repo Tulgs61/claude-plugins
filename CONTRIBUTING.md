@@ -5,9 +5,11 @@ lists the plugins under `plugins/`, and each plugin is versioned and released on
 
 ## Development setup
 
-- **Node.js 22 or newer** on `PATH`. Every hook, script and test uses only Node built-ins.
+- **Node.js 22 or newer** on `PATH`. Every hook, script and test uses only Node built-ins, except the
+  `topics` hooks module (TypeScript run by Claude Code itself) and its `*.test.tsx` files.
 - **git**.
-- **Claude Code**, for `claude plugin validate` and for trying a plugin out.
+- **Claude Code**, for `claude plugin validate`, `claude plugin test` and for trying a plugin out (2.1.335
+  or later for `topics`).
 
 There is no `package.json` and nothing to install: no `npm install`, no build step.
 
@@ -25,12 +27,15 @@ Run both before you open a pull request:
 ```bash
 node scripts/verify.mjs
 claude plugin validate --strict .
+claude plugin test plugins/topics
 ```
 
 `scripts/verify.mjs` (also run by `.claude/verify.cmd`) does a leak scan, checks every JSON file and the
-syntax of every JavaScript file, and runs all `*.test.*` files with `node --test`. It exits 0 when the
-repository is clean and prints every problem it finds otherwise. `node scripts/verify.mjs --only <dir>`
-runs only the tests under `<dir>`; the other checks still cover every file.
+syntax of every JavaScript file, and runs all `*.test.js`, `*.test.mjs` and `*.test.cjs` files with
+`node --test`. It exits 0 when the repository is clean and prints every problem it finds otherwise.
+`node scripts/verify.mjs --only <dir>` runs only the tests under `<dir>`; the other checks still cover
+every file. A hooks module's `*.test.tsx` files run with `claude plugin test <plugin dir>` instead, which
+CI runs too.
 
 ### Optional leak patterns
 
