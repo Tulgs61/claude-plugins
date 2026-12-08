@@ -9,6 +9,24 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## handover
 
+### [0.2.0] - 2026-12-09
+
+#### Added
+
+- `/handover` links the repository's topics list (`TOPICS.md`, kept by the topics plugin or by hand) in
+  an optional `## Topics` section, with its open and done counts and the state of every issue and PR
+  its entries link (`open`, `closed`, `merged`, `not planned`, `not found`).
+- `/handover` offers open topics without an issue as `follow-up` issues. Only the ones the user accepts
+  are created, and their numbers are added to the entries. `/fresh` writes the section but skips the
+  offer.
+- `/pickup` compares those link states with the ones the handover recorded and reports each change,
+  new link and dropped link as drift.
+- `scripts/topics-links.js` reads the list and asks `gh` or `glab` for the states, with read calls
+  only. It reads `TOPICS.md` and `HANDOVER.md` only as regular files of at most 1 MiB, never through a
+  symbolic link, and lists at most 100 links per line.
+- The `forgeHosts` setting (Extra forge hosts) names self-hosted GitHub Enterprise or GitLab hosts the
+  script may ask; `github.com` and `gitlab.com` are always allowed.
+
 ### [0.1.2] - 2026-10-06
 
 #### Changed

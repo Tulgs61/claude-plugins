@@ -98,8 +98,9 @@ picks up outside edits within 2 seconds.
 
 ## Not in 0.1.0
 
-- The handover integration (`/handover` linking the list and offering unticked topics without an issue as
-  follow-up issues, `/pickup` reporting state changes) comes in a later release.
+- The handover integration is part of the handover plugin from 0.2.0: `/handover` links the list and
+  offers unticked topics without an issue as follow-up issues, `/pickup` reports state changes. See
+  [Topics list](../handover/README.md#topics-list).
 - Branch links, moving entries, adding a sibling in place and a right-click menu row.
 - No button in the window's top-right corner: Claude Code offers no surface there. Use the panel,
   `/topics` or the right side of the desktop app where panes dock.
