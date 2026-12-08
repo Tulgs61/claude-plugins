@@ -8,5 +8,13 @@
   "license": "MIT",
   "homepage": "https://github.com/Tulgs61/claude-plugins",
   "repository": "https://github.com/Tulgs61/claude-plugins",
-  "keywords": ["handover", "session", "context", "compaction", "continuity"]
+  "keywords": ["handover", "session", "context", "compaction", "continuity"],
+  "userConfig": {
+    "forgeHosts": {
+      "type": "string",
+      "title": "Extra forge hosts",
+      "description": "Self-hosted GitHub Enterprise or GitLab hosts whose issue and PR state the handover skills may fetch with gh or glab, separated by spaces or commas (for example gitlab.example.com). The host name must contain github or gitlab. github.com and gitlab.com are always allowed.",
+      "default": ""
+    }
+  }
 }
