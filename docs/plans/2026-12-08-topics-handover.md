@@ -62,7 +62,11 @@ Calls made in planning; the user said to go with them (2026-12-08).
   `gh`/`glab` calls. It writes no file.
 - `TOPICS.md` is untrusted text (a cloned repository can ship one): it is read only when it is a
   regular file inside the main checkout root, never through a symbolic link; entry text is printed
-  capped at 200 characters on one line.
+  capped at 200 characters on one line, without control or format characters.
+- `HANDOVER.md` is untrusted in the same way: the `--handover` file is read only when it is a regular
+  file. Both files are opened once, checked on the open descriptor and refused above 1 MiB.
+- Every token list in the output (`states:`, `baseline:`, `changed:`, `added:`, `dropped:`) holds at
+  most 100 tokens and then ends with ` · +<N> more`.
 - Child processes are started with argument arrays, never through a shell. Each call has a 10 second
   timeout.
 - Limits as in topics: the first 100 `#n` links on GitHub, the first 40 links on GitLab.
@@ -114,9 +118,8 @@ Exports, used by the tests:
 `exec` is `(cmd: string, args: string[]) => { status: number | null, stdout: string }`; the default
 wraps `spawnSync` with `encoding: 'utf8'`, `timeout: 10000`, `windowsHide: true`.
 
-Forge calls, as topics makes them:
-`gh api graphql -f query=<q> -f owner=<owner> -f name=<repo>` plus `--hostname <host>` when the host
-is not `github.com`; `glab api projects/<url-encoded path>/issues/<n>` or `.../merge_requests/<n>`
+Forge calls, as topics makes them, except that `gh` always gets the host:
+`gh api graphql -f query=<q> -f owner=<owner> -f name=<repo> --hostname <host>`; `glab api projects/<url-encoded path>/issues/<n>` or `.../merge_requests/<n>`
 with `--hostname <host>`.
 
 ## The `## Topics` section in HANDOVER.md
@@ -130,8 +133,14 @@ Written only when the script printed a `topics:` path. It goes after `## Traps` 
 - Link states: #33 open · #39 open · #36 merged
 ```
 
-The second line is `- Link states: unknown (<note>)` when the script printed a `note:` instead of
-states, and is left out when the list has no link tokens.
+The second line is `- Link states: unknown (<note>)` when the script printed a `note:` and no
+`states:` line, and is left out when the list has no link tokens. When the script printed both, the
+states line is written as printed (unknown links show `?`).
+
+Settled during implementation (review of phase 1, 2026-12-09): `fetchStates` takes the remote as
+`{ url, hosts }` or a URL string; several `changed:`/`added:`/`dropped:` entries share one line,
+joined with ` · `; `states:` is left out when a note exists and no state is known, and both lines
+appear when only some states are known; `unlinked: 0` is printed; `--hosts` without a value is empty.
 
 ## Phases
 
@@ -211,8 +220,8 @@ Files: modify `plugins/handover/skills/handover/SKILL.md`, `skills/pickup/SKILL.
    - Step 2 (read what it points at): the topics list, when the handover has a `## Topics` section
      or the script reports a file.
    - Step 3 (drift): run the same command as the handover skill, with `--compare` added.
-   - Step 4 (report): each `changed:`, `added:` and `dropped:` line is a mismatch to report, worded
-     for a person (`#36 was open at handover, now merged`). `baseline: none` is reported once as "no
+   - Step 4 (report): each entry on a `changed:`, `added:` or `dropped:` line is a mismatch to
+     report, worded for a person (`#36 was open at handover, now merged`). `baseline: none` is reported once as "no
      link states were recorded" and is not drift.
 3. **`fresh/SKILL.md`**: in step 2's list of adjustments, one line: write the `## Topics` section as
    the handover skill does, and skip the follow-up offer.
