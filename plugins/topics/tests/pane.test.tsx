@@ -20,6 +20,8 @@ const PANE = {
 type Run = { exitCode: number; stdout: string; stderr: string; isStdoutTruncated: boolean; isStderrTruncated: boolean }
 type Disk = {
   link?: boolean
+  /** A link whose target does not exist: stat fails, the directory still lists the name. */
+  dangling?: boolean
   reads?: number
   text: string | null
   version: number
@@ -51,6 +53,13 @@ function engine(on: any, disk: Disk) {
     return { value: { kind: 'file', size: disk.text.length, mtimeMs: disk.version, isLink: !!disk.link, version: disk.version } }
   })
   on('fs.exists', () => ({ value: disk.text !== null }))
+  on('fs.list', () => ({
+    value: disk.dangling
+      ? [{ name: 'TOPICS.md', kind: 'other', size: 0, mtimeMs: 0, isLink: true }]
+      : disk.text === null
+        ? []
+        : [{ name: 'TOPICS.md', kind: 'file', size: disk.text.length, mtimeMs: disk.version, isLink: false }],
+  }))
   on('fs.read', () => {
     disk.reads = (disk.reads ?? 0) + 1
     if (disk.text === null) throw new Error('ENOENT')
@@ -337,4 +346,15 @@ test('a TOPICS.md that is a symbolic link is never read or written', async ($, o
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /symbolic link/ }))?.text).toContain('left alone')
   await ui.unmount()
+})
+
+test('a dangling TOPICS.md link is refused, not created through', async ($, on) => {
+  const disk: Disk = { dangling: true, text: null, version: 0, writes: 0 }
+  ;(on as any)('ui.toast', () => ({ value: undefined }))
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const added = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'x' } as never)
+  expect(JSON.stringify(added)).toContain('symbolic link')
+  await $.command.run({ command: 'topics', args: 'add y' } as never)
+  expect(disk.writes).toBe(0)
 })

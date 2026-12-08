@@ -75,10 +75,21 @@ class Refused extends Error {}
  * the repository root is refused: never read, never written.
  */
 async function inspect($: $, path: string) {
-  // A file that cannot be stat'ed counts as absent: a write then only lands while it is absent
-  // (ifVersion 0), so an unreadable file that exists is never overwritten.
   const st = await $.fs.stat(path, { resolve: true }).catch(() => null)
-  if (!st) return null
+  if (!st) {
+    // Absent only when the directory holds no entry of that name at all: a dangling link, or an
+    // entry stat cannot read, is refused rather than created through. (A write to an absent file
+    // also carries ifVersion 0, which a link's own name fails.)
+    const entries = await $.fs.list(dirname(path)).catch(() => null)
+    if (!entries) throw new Refused(`the folder of ${core.FILE_NAME} cannot be listed, so it is left alone`)
+    const entry = entries.find(x => x.name === basename(path))
+    if (!entry) return null
+    throw new Refused(
+      entry.isLink
+        ? `${core.FILE_NAME} is a symbolic link; the topics list only uses a regular file, so it is left alone`
+        : `${core.FILE_NAME} cannot be read, so it is left alone`,
+    )
+  }
   if (st.isLink) throw new Refused(`${core.FILE_NAME} is a symbolic link; the topics list only uses a regular file, so it is left alone`)
   if (st.kind !== 'file') throw new Refused(`${core.FILE_NAME} is not a regular file, so it is left alone`)
   if (realRoot && st.realPath && dirname(st.realPath) !== realRoot) {
