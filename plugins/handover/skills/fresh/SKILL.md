@@ -27,6 +27,8 @@ or setting the marker. Read and write files by their absolute paths instead.
    - fill `## Threads`, `## Open questions` and `## Traps` concisely without leaving gaps; only the
      opening lines and these sections are injected, and only up to 4000 characters;
    - if a handover already exists, carry over whatever in it still applies;
+   - write the `## Topics` section as the handover skill does, but skip its offer to open topics
+     without an issue as follow-up issues;
    - base the recorded state on commands you run, and leave out forge checks when neither `gh` nor
      `glab` is installed;
    - keep secrets and customer data out, and leave the file uncommitted.
