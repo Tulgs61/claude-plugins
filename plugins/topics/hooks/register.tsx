@@ -46,9 +46,9 @@ const firstLine = (s: string) => s.trim().split('\n')[0]?.slice(0, 160) ?? ''
 const dirname = (p: string) => p.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '')
 const basename = (p: string) => p.replace(/[\\/]+$/, '').replace(/^.*[\\/]/, '')
 
-async function run($: $, argv: string[], timeoutMs = 20000) {
+async function run($: $, argv: string[], timeoutMs = 20000, cwd = root ?? undefined) {
   try {
-    return await $.process.run(argv, { cwd: root ?? undefined, timeoutMs })
+    return await $.process.run(argv, { cwd, timeoutMs })
   } catch (err) {
     return { exitCode: 127, stdout: '', stderr: String(err instanceof Error ? err.message : err) }
   }
@@ -56,9 +56,9 @@ async function run($: $, argv: string[], timeoutMs = 20000) {
 
 /** The main checkout's root, so every worktree of a repository shares one list. */
 async function findRoot($: $, cwd: string): Promise<string> {
-  const common = await run($, ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const common = await run($, ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], 20000, cwd)
   if (common.exitCode === 0 && basename(common.stdout.trim()) === '.git') return dirname(common.stdout.trim())
-  const top = await run($, ['git', 'rev-parse', '--show-toplevel'])
+  const top = await run($, ['git', 'rev-parse', '--show-toplevel'], 20000, cwd)
   if (top.exitCode === 0 && top.stdout.trim()) return top.stdout.trim()
   return cwd
 }
@@ -117,8 +117,10 @@ async function poll($: $, force = false) {
   if (next === 'missing') text = null
   else {
     const body = await $.fs.read(file).catch(() => undefined)
-    // A failed read leaves the stamp alone, so the next poll tries again.
-    if (body === undefined) return
+    // A failed read leaves the stamp alone, so the next poll tries again. The file is checked
+    // again after the read, so one swapped for a link meanwhile is not taken.
+    const again = await inspect($, file).catch(() => null)
+    if (body === undefined || !again || `${again.mtimeMs}:${again.size}` !== next) return
     text = body
   }
   stamp = next
@@ -300,6 +302,10 @@ export const register: Register = (on, options) => {
   hosts = new Set(['github.com', 'gitlab.com', ...extra.toLowerCase().split(/[\s,]+/).filter(h => /^\w[\w.-]*$/.test(h))])
 
   on('session.start', async ($, e, next) => {
+    // A new session (or a reload) starts from its own working directory and a fresh thread.
+    claudeSaw = undefined
+    sectionSent = false
+    statuses = {}
     root = await findRoot($, e.cwd)
     file = `${root}/${core.FILE_NAME}`
     realRoot = (await $.fs.stat(root, { resolve: true }).catch(() => null))?.realPath?.replace(/[\\/]+$/, '') ?? null
@@ -359,7 +365,7 @@ export const register: Register = (on, options) => {
     const body =
       text === null
         ? `No ${core.FILE_NAME} yet. Add the first topic in the panel or with /topics add <text>.`
-        : treeText()
+        : core.fenced(treeText())
     const where = opened.isPlaced ? '' : `\n(The panel could not open here: ${'reason' in opened ? opened.reason : 'no room'}.)`
     return { text: [head, body].filter(Boolean).join('\n\n') + where }
   })

@@ -420,8 +420,8 @@ export function parseGitlab(json, token) {
 export const linkDone = s => !!s && (s.state === 'merged' || (s.kind === 'issue' && s.state === 'closed'));
 
 /**
- * Open entries to tick because every link they carry is finished. `seen` holds the link keys
- * ticked before: an entry the user reopened after an auto-tick is left alone.
+ * Open entries to tick because every link they carry is finished. `seen` holds the keys (links and
+ * entry) ticked before: an entry the user reopened after an auto-tick is left alone.
  * @param {Doc} doc @param {Record<string, Status>} statuses @param {Set<string>} seen
  * @returns {{ path: string, text: string, key: string }[]}
  */
@@ -430,7 +430,8 @@ export function autoTicks(doc, statuses, seen) {
     .filter(n => !n.done)
     .map(n => ({ n, tokens: links(n.text) }))
     .filter(({ tokens }) => tokens.length && tokens.every(t => linkDone(statuses[t])))
-    .map(({ n, tokens }) => ({ path: n.path, text: n.text, key: tokens.join(',') }))
+    // Remembered per entry and its links: another entry with the same links still ticks.
+    .map(({ n, tokens }) => ({ path: n.path, text: n.text, key: `${tokens.join(',')}\u001d${n.key}` }))
     .filter(t => !seen.has(t.key));
 }
 

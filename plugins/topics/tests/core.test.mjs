@@ -193,8 +193,12 @@ test('autoTicks: all links finished, not seen before, not already done', () => {
     '#3': { kind: 'issue', state: 'closed' },
     '#4': { kind: 'issue', state: 'not_planned' },
   };
-  assert.deepEqual(core.autoTicks(d, st, new Set()).map(t => t.path), ['1', '4']);
-  assert.deepEqual(core.autoTicks(d, st, new Set(['#1'])).map(t => t.key), ['#3']);
+  const all = core.autoTicks(d, st, new Set());
+  assert.deepEqual(all.map(t => t.path), ['1', '4']);
+  assert.deepEqual(core.autoTicks(d, st, new Set([all[0].key])).map(t => t.path), ['4']);
+  // Another entry with the same link is not blocked by the first one's memory.
+  const twin = core.parse('- [ ] a #1\n- [ ] again #1\n');
+  assert.deepEqual(core.autoTicks(twin, st, new Set([core.autoTicks(twin, st, new Set())[0].key])).map(t => t.path), ['2']);
 });
 
 test('chip labels', () => {
