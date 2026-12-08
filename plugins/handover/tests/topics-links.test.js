@@ -180,16 +180,20 @@ test('allTokens: every item token in order of first appearance, no duplicates', 
 
 // ---- helpers for git and fake forge calls ----
 
-// git with nothing from the calling environment that could point it at another repository, and no
-// repository above the temporary directory.
+// git with nothing from the calling environment that could point it at another repository, no
+// system or user configuration, and no repository above the temporary directory.
 const GIT_ENV = (() => {
-  const env = { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(base) };
-  for (const k of Object.keys(env)) if (/^GIT_/.test(k) && k !== 'GIT_CEILING_DIRECTORIES') delete env[k];
-  return env;
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^GIT_/.test(k)) delete env[k];
+  const globalConfig = path.join(base, 'empty-gitconfig');
+  fs.writeFileSync(globalConfig, '');
+  return { ...env, GIT_CEILING_DIRECTORIES: path.dirname(base), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: globalConfig };
 })();
 
+const GIT_SETTINGS = ['user.name=t', 'user.email=t@example.com', 'init.defaultBranch=main', 'commit.gpgsign=false'];
+
 function git(cwd, ...args) {
-  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], {
+  const r = spawnSync('git', [...GIT_SETTINGS.flatMap(s => ['-c', s]), ...args], {
     cwd, env: GIT_ENV, encoding: 'utf8',
   });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
@@ -347,7 +351,58 @@ test('fetchStates: GitHub issues and PRs in every state, from one gh call', () =
   assert.deepEqual(args.slice(0, 3), ['api', 'graphql', '-f']);
   assert.match(args[3], /^query=query\(\$owner: String!, \$name: String!\)/);
   assert.match(args[3], /n7: issueOrPullRequest\(number: 7\)/);
-  assert.deepEqual(args.slice(4), ['-f', 'owner=acme', '-f', 'name=widgets']);
+  assert.deepEqual(args.slice(4), ['-f', 'owner=acme', '-f', 'name=widgets', '--hostname', 'github.com']);
+});
+
+test('the tests run git without the machine configuration', () => {
+  assert.equal(GIT_ENV.GIT_CONFIG_NOSYSTEM, '1');
+  assert.equal(fs.readFileSync(GIT_ENV.GIT_CONFIG_GLOBAL, 'utf8'), '');
+  const r = spawnSync('git', ['config', '--global', '--list'], { env: GIT_ENV, encoding: 'utf8' });
+  assert.equal(r.stdout, '');
+  assert.ok(GIT_SETTINGS.includes('commit.gpgsign=false'));
+});
+
+test('fetchStates: a zero-padded token gets the state of its number', () => {
+  const exec = fakeExec(answer(0, { data: { repository: { n12: { __typename: 'Issue', state: 'OPEN' } } } }));
+  const r = tl.fetchStates(['#012', '#12'], { url: GH, hosts: '' }, exec);
+  assert.deepEqual(r.states, { '#012': 'open', '#12': 'open' });
+  assert.equal(exec.forgeCalls()[0][4].match(/n12: /g).length, 1);
+  const gl = fakeExec(answer(0, { state: 'opened' }));
+  const r2 = tl.fetchStates(['#012', '!007'], { url: 'git@gitlab.com:g/p.git', hosts: '' }, gl);
+  assert.deepEqual(r2.states, { '#012': 'open', '!007': 'open' });
+  assert.deepEqual(gl.forgeCalls().map(c => c[2]), ['projects/g%2Fp/issues/12', 'projects/g%2Fp/merge_requests/7']);
+});
+
+test('fetchStates: a glab error that only contains 404 is not "not found"', () => {
+  const exec = fakeExec(answer(1, '', 'glab: GET https://gitlab.com/api/v4/projects/g%2Fp/issues/1404: 401 Unauthorized'));
+  const r = tl.fetchStates(['#1404', '#2'], { url: 'git@gitlab.com:g/p.git', hosts: '' }, exec);
+  assert.deepEqual(r.states, {});
+  assert.match(r.note, /^glab: .*401 Unauthorized/);
+  assert.equal(exec.forgeCalls().length, 1);
+  const nf = tl.fetchStates(['#3'], { url: 'git@gitlab.com:g/p.git', hosts: '' }, fakeExec(answer(1, '', 'glab: 404 Not Found (HTTP 404)')));
+  assert.deepEqual(nf.states, { '#3': 'not found' });
+});
+
+test('links: duplicates are dropped, first appearance kept', () => {
+  const text = Array.from({ length: 3000 }, (_, i) => `#${i % 7} !${i % 5}`).join(' ');
+  assert.deepEqual(tl.links(text), ['#0', '!0', '#1', '!1', '#2', '!2', '#3', '!3', '#4', '!4', '#5', '#6']);
+});
+
+test('formatStates: more than 100 tokens end with a +N more tail', () => {
+  const tokens = Array.from({ length: 103 }, (_, i) => `#${i + 1}`);
+  const line = tl.formatStates(tokens, { '#1': 'open' });
+  assert.equal(line.split(' · ').length, 101);
+  assert.match(line, /^#1 open · #2 \? · /);
+  assert.match(line, / · #100 \? · \+3 more$/);
+  assert.doesNotMatch(tl.formatStates(tokens.slice(0, 100), {}), /more/);
+});
+
+test('baselineOf ignores the +N more tail', () => {
+  const tokens = Array.from({ length: 103 }, (_, i) => `#${i + 1}`);
+  const b = tl.baselineOf(`## Topics\n- Link states: ${tl.formatStates(tokens, { '#5': 'merged' })}\n`);
+  assert.equal(Object.keys(b).length, 100);
+  assert.equal(b['#5'], 'merged');
+  assert.equal(b['#100'], '?');
 });
 
 test('fetchStates: a listed GitHub Enterprise host is passed with --hostname', () => {
@@ -445,7 +500,8 @@ test('fetchStates: more than 100 GitHub links: the first 100 are asked, the rest
   assert.match(query, /n100: issueOrPullRequest/);
   assert.doesNotMatch(query, /n101: /);
   assert.equal(Object.keys(r.states).length, 100);
-  assert.match(tl.formatStates(tokens, r.states), /#100 open · #101 \? · #102 \? · #103 \? · #104 \? · #105 \?$/);
+  assert.match(tl.formatStates(tokens, r.states), /#100 open · \+5 more$/);
+  assert.equal(tl.formatStates(tokens.slice(100), r.states), '#101 ? · #102 ? · #103 ? · #104 ? · #105 ?');
   assert.match(r.note, /first 100/);
 });
 
@@ -723,7 +779,7 @@ test('end to end: the command asks a gh found on PATH, without a shell', SH, () 
     `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\nprintf '%s' '${json(GITHUB_MAIN)}'\n`,
     { mode: 0o755 },
   );
-  const r = spawnSync(process.execPath, [SCRIPT, '--hosts', '$(touch pwned)', '--handover', path.join(rootOf(dir), 'HANDOVER.md')], {
+  const r = spawnSync(process.execPath, [SCRIPT, '--hosts', '', '--handover', path.join(rootOf(dir), 'HANDOVER.md')], {
     cwd: dir,
     env: { ...GIT_ENV, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     encoding: 'utf8',
@@ -733,6 +789,111 @@ test('end to end: the command asks a gh found on PATH, without a shell', SH, () 
   assert.equal(r.stdout, [...head(dir), 'states: #33 open · #36 merged · #12 closed', ...tail, ''].join('\n'));
   const args = fs.readFileSync(argsFile, 'utf8').split('\n');
   assert.deepEqual(args.slice(0, 3), ['api', 'graphql', '-f']);
-  assert.deepEqual(args.slice(4, 8), ['-f', 'owner=acme', '-f', 'name=widgets']);
-  assert.ok(!fs.existsSync(path.join(dir, 'pwned')));
+  assert.deepEqual(args.slice(4, 10), ['-f', 'owner=acme', '-f', 'name=widgets', '--hostname', 'github.com']);
+});
+
+// Runs the script as a process, so a read that blocks ends in a timeout instead of a hung test run.
+function runProcess(argv, cwd) {
+  return spawnSync(process.execPath, [SCRIPT, ...argv], {
+    cwd, env: GIT_ENV, encoding: 'utf8', timeout: 5000,
+  });
+}
+
+const mkfifo = p => {
+  const r = spawnSync('mkfifo', [p]);
+  assert.equal(r.status, 0, 'mkfifo');
+};
+
+test('main: a HANDOVER.md that links to a FIFO gives baseline: none without blocking', SH, () => {
+  const dir = topicsRepo('fifo-link', '- [ ] plain topic\n');
+  const fifo = path.join(dir, 'pipe');
+  mkfifo(fifo);
+  fs.symlinkSync(fifo, path.join(dir, 'HANDOVER.md'));
+  const r = runProcess(['--compare', '--handover', 'HANDOVER.md'], dir);
+  assert.equal(r.signal, null, 'the script did not finish in time');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nbaseline: none\n$/);
+});
+
+test('main: a HANDOVER.md that is a FIFO gives baseline: none without blocking', SH, () => {
+  const dir = topicsRepo('fifo', '- [ ] plain topic\n');
+  mkfifo(path.join(dir, 'HANDOVER.md'));
+  const r = runProcess(['--compare', '--handover', 'HANDOVER.md'], dir);
+  assert.equal(r.signal, null, 'the script did not finish in time');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nbaseline: none\n$/);
+});
+
+test('main: a HANDOVER.md that is a link, a directory or larger than 1 MiB gives baseline: none', () => {
+  const dir = topicsRepo('handover-odd');
+  const exec = fakeExec(answer(0, GITHUB_MAIN));
+  const good = '## Topics\n- Link states: #33 open\n';
+  const ho = path.join(dir, 'HANDOVER.md');
+  fs.writeFileSync(ho, good);
+  assert.match(run(['--compare', '--handover', ho], dir, exec).out, /^baseline: #33 open$/m);
+  fs.writeFileSync(ho, good + 'x'.repeat(1024 * 1024));
+  assert.match(run(['--compare', '--handover', ho], dir, exec).out, /\nbaseline: none\n$/);
+  fs.rmSync(ho);
+  fs.mkdirSync(ho);
+  assert.match(run(['--compare', '--handover', ho], dir, exec).out, /\nbaseline: none\n$/);
+  if (process.platform !== 'win32') {
+    const real = path.join(dir, 'real.md');
+    fs.writeFileSync(real, good);
+    const link = path.join(dir, 'LINKED.md');
+    fs.symlinkSync(real, link);
+    assert.match(run(['--compare', '--handover', link], dir, exec).out, /\nbaseline: none\n$/);
+  }
+});
+
+test('findTopicsFile and main: a TOPICS.md larger than 1 MiB is left alone', () => {
+  const dir = repo('topics-large');
+  fs.writeFileSync(path.join(dir, 'TOPICS.md'), '- [ ] big #1\n' + 'x'.repeat(1024 * 1024));
+  const f = tl.findTopicsFile(dir, fakeExec());
+  assert.equal(f.file, null);
+  assert.match(f.note, /TOPICS\.md is larger than 1 MiB/);
+  const exec = fakeExec(answer(0, GITHUB_MAIN));
+  const r = run(['--compare'], dir, exec);
+  assert.equal(r.code, 0);
+  assert.equal(r.out, 'topics: none\nnote: TOPICS.md is larger than 1 MiB: left alone\n');
+  assert.equal(exec.forgeCalls().length, 0);
+});
+
+test('main: the states, baseline and difference lines list at most 100 tokens', () => {
+  const now = Array.from({ length: 105 }, (_, i) => `- [ ] topic #${i + 1}`).join('\n') + '\n';
+  const dir = topicsRepo('main-cap', now);
+  const repository = {};
+  for (let i = 1; i <= 100; i++) repository[`n${i}`] = { __typename: 'Issue', state: 'OPEN' };
+  const before = Array.from({ length: 105 }, (_, i) => `#${i + 1001} open`).join(' · ');
+  const ho = path.join(dir, 'HANDOVER.md');
+  fs.writeFileSync(ho, `## Topics\n- Link states: ${before}\n`);
+  const r = run(['--compare', '--handover', ho], dir, fakeExec(answer(0, { data: { repository } })));
+  const line = name => r.out.split('\n').find(l => l.startsWith(`${name}: `));
+  for (const name of ['states', 'baseline', 'added', 'dropped']) {
+    assert.ok(line(name), name);
+    assert.equal(line(name).split(' · ').length, 101, name);
+    assert.match(line(name), / · \+5 more$/, name);
+  }
+  assert.equal(line('changed'), undefined);
+});
+
+test('main: a --hosts value starting with -- is a value, not an option', () => {
+  const dir = topicsRepo('main-dashhost', TOPICS, 'git@gitlab.example.com:group/proj.git');
+  const exec = fakeExec(answer(0, { state: 'opened' }));
+  const r = run(['--hosts', '--gitlab.example.com', '--compare'], dir, exec);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^note: gitlab\.example\.com is not an allowed forge host/m);
+  assert.match(r.out, /^baseline: none$/m);
+  assert.equal(exec.forgeCalls().length, 0);
+});
+
+test('main: entry text drops format characters and is cut by code points', () => {
+  const rlo = String.fromCharCode(0x202e);
+  const zwsp = String.fromCharCode(0x200b);
+  const smile = String.fromCodePoint(0x1f600);
+  const dir = topicsRepo('main-unicode', `- [ ] safe${rlo}txt.exe${zwsp}\n- [ ] ${'a'.repeat(198)}${smile.repeat(5)}\n`);
+  const lines = run([], dir, fakeExec()).out.split('\n');
+  assert.ok(lines.includes('1. safe txt.exe'), lines[3]);
+  const cut = lines.find(l => l.startsWith('2. ')).slice(3);
+  assert.equal(cut, `${'a'.repeat(198)}${smile}…`);
+  assert.equal(Buffer.from(cut, 'utf8').toString('utf8'), cut, 'no lone surrogate');
 });

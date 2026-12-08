@@ -84,14 +84,11 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /** `#12` (issue or GitHub PR) and `!12` (GitLab merge request) tokens in an entry's text. */
 function links(text) {
-  const out = [];
+  const out = new Set();
   const re = /(^|[\s(\[,;])([#!])(\d{1,7})(?![\w-])/g;
   let m;
-  while ((m = re.exec(String(text ?? '')))) {
-    const token = m[2] + m[3];
-    if (!out.includes(token)) out.push(token);
-  }
-  return out;
+  while ((m = re.exec(String(text ?? '')))) out.add(m[2] + m[3]);
+  return [...out];
 }
 
 /** Top-level entries; `open` is "not every entry in the subtree ticked". */
@@ -159,9 +156,63 @@ function defaultExec(cmd, args) {
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
-/** One printable line: control characters become spaces, at most `max` characters. */
-const oneLine = (s, max = 160) =>
-  String(s ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, max);
+/**
+ * One printable line: control and format characters (bidi controls among them) become spaces; at
+ * most `max` code points, so a surrogate pair is never split.
+ */
+const oneLine = (s, max = 160) => {
+  const t = String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  return t.length <= max ? t : [...t].slice(0, max).join('');
+};
+
+const MAX_FILE_BYTES = 1024 * 1024;
+const TOO_LARGE = `${FILE_NAME} is larger than 1 MiB: left alone`;
+
+/**
+ * Reads a file only when it is a regular file of at most 1 MiB. It is opened once, without following
+ * a symbolic link and without blocking on a FIFO, and checked on that descriptor, so nothing can be
+ * swapped in between the check and the read. Where O_NOFOLLOW does not exist (Windows), an lstat
+ * comes first. Returns `{ text }` or `{ problem: 'missing' | 'link' | 'not a regular file' |
+ * 'too large' | 'unreadable' }`.
+ */
+function readRegular(file) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  let fd;
+  try {
+    if (O_NOFOLLOW === undefined) {
+      const st = fs.lstatSync(file);
+      if (st.isSymbolicLink()) return { problem: 'link' };
+      if (!st.isFile()) return { problem: 'not a regular file' };
+      fd = fs.openSync(file, 'r');
+    } else {
+      fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK || 0));
+    }
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { problem: 'missing' };
+    if (code === 'ELOOP' || code === 'EMLINK') return { problem: 'link' };
+    return { problem: 'unreadable' };
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return { problem: 'not a regular file' };
+    if (st.size > MAX_FILE_BYTES) return { problem: 'too large' };
+    // Read at most one byte past the cap, so a file that grew after the fstat is still refused.
+    const buf = Buffer.alloc(MAX_FILE_BYTES + 1);
+    let len = 0;
+    for (let n; len < buf.length && (n = fs.readSync(fd, buf, len, buf.length - len, len)) > 0; ) len += n;
+    if (len > MAX_FILE_BYTES) return { problem: 'too large' };
+    return { text: buf.toString('utf8', 0, len) };
+  } catch {
+    return { problem: 'unreadable' };
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // nothing to do
+    }
+  }
+}
 const firstLine = s => oneLine(String(s ?? '').trim().split(/\r?\n/)[0]);
 
 // ---- locating TOPICS.md -------------------------------------------------------------------------
@@ -213,6 +264,7 @@ function findTopicsFile(cwd, exec = defaultExec) {
     return { file: null, root, note: `${FILE_NAME} is a symbolic link${outside ? ' to a place outside the repository' : ''}: left alone` };
   }
   if (!st.isFile()) return { file: null, root, note: `${FILE_NAME} is not a regular file: left alone` };
+  if (st.size > MAX_FILE_BYTES) return { file: null, root, note: TOO_LARGE };
   if (!resolvesInside(file, root)) return { file: null, root, note: `${FILE_NAME} resolves outside the repository: left alone` };
   return { file, root, note: null };
 }
@@ -223,6 +275,18 @@ const MAX_GITHUB_LINKS = 100;
 const MAX_GITLAB_LINKS = 40;
 const STATE = /^(open|closed|merged|not planned|not found|\?)$/;
 const TOKEN = /^[#!]\d{1,7}$/;
+/** An HTTP 404 answer from glab, not just any "404" in its message (an issue number, a URL). */
+const NOT_FOUND = /\b404 Not Found\b|\bHTTP 404\b/i;
+/** Tokens listed per line at most; more end the line with ` · +<N> more`. */
+const MAX_LISTED = 100;
+const MORE_TAIL = / · \+\d+ more$/;
+
+/** Joins the parts of a states line, the first 100 of them and a `+<N> more` tail. */
+function listLine(parts) {
+  const shown = parts.slice(0, MAX_LISTED);
+  if (parts.length > MAX_LISTED) shown.push(`+${parts.length - MAX_LISTED} more`);
+  return shown.join(' · ');
+}
 
 /** One GraphQL query for the given `#n` tokens of a GitHub repository. */
 function githubQuery(tokens) {
@@ -237,7 +301,8 @@ function githubStates(json, tokens) {
   const out = {};
   if (!repo || typeof repo !== 'object') return out;
   for (const token of tokens) {
-    const key = `n${token.slice(1)}`;
+    // By number, so `#012` gets the state of issue 12 (the query asks `n12`).
+    const key = `n${Number(token.slice(1))}`;
     if (!has(repo, key)) continue;
     const node = repo[key];
     if (!node) out[token] = 'not found';
@@ -262,7 +327,8 @@ function fromGithub(list, info, exec) {
   if (asked.length) {
     const [owner, name] = info.path.split('/');
     const args = ['api', 'graphql', '-f', `query=${githubQuery(asked)}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
-    if (info.host !== 'github.com') args.push('--hostname', info.host);
+    // Always named, so gh never picks a host from its own configuration or the environment.
+    args.push('--hostname', info.host);
     const r = exec('gh', args) || {};
     if (r.status === null || r.status === undefined) note = 'gh: no answer (not installed, or timed out)';
     else {
@@ -285,7 +351,7 @@ function fromGithub(list, info, exec) {
 
 function gitlabPath(project, token) {
   const kind = token.startsWith('!') ? 'merge_requests' : 'issues';
-  return `projects/${encodeURIComponent(project)}/${kind}/${token.slice(1)}`;
+  return `projects/${encodeURIComponent(project)}/${kind}/${Number(token.slice(1))}`;
 }
 
 function gitlabState(j, token) {
@@ -306,7 +372,7 @@ function fromGitlab(list, info, exec) {
       } catch {
         note = 'glab: unreadable answer';
       }
-    } else if (r.status !== null && r.status !== undefined && /404/.test(`${r.stderr || ''}${r.stdout || ''}`)) {
+    } else if (r.status !== null && r.status !== undefined && NOT_FOUND.test(`${r.stderr || ''}\n${r.stdout || ''}`)) {
       states[token] = gitlabState(null, token);
     } else {
       note = r.status === null || r.status === undefined
@@ -336,15 +402,15 @@ function fetchStates(tokens, remote, exec = defaultExec) {
   return info.forge === 'github' ? fromGithub(list, info, exec) : fromGitlab(list, info, exec);
 }
 
-/** `#33 open · #36 merged`; a token without a known state is `?`. */
+/** `#33 open · #36 merged`; a token without a known state is `?`; past 100 tokens, `+<N> more`. */
 function formatStates(tokens, states) {
   const s = states || {};
-  return tokens
-    .map(t => {
+  return listLine(
+    tokens.map(t => {
       const v = has(s, t) ? s[t] : '?';
       return `${t} ${typeof v === 'string' && STATE.test(v) ? v : '?'}`;
-    })
-    .join(' · ');
+    }),
+  );
 }
 
 // ---- baseline in HANDOVER.md --------------------------------------------------------------------
@@ -379,6 +445,8 @@ function baselineOf(handoverText) {
       break;
     }
   }
+  // A `+<N> more` tail names tokens that were not recorded: only the listed ones count.
+  if (value) value = value.replace(MORE_TAIL, '');
   if (!value) return null;
   const out = {};
   for (const part of value.split(' · ')) {
@@ -413,10 +481,17 @@ const MAX_UNLINKED = 40;
 /** An entry's text as printed: one line, capped, and unable to open or close a code fence. */
 const shown = text => {
   const t = oneLine(text, Infinity).replace(/`{3,}/g, "'''");
-  return t.length > MAX_ITEM_CHARS ? t.slice(0, MAX_ITEM_CHARS - 1) + '…' : t;
+  const points = [...t];
+  return points.length > MAX_ITEM_CHARS ? points.slice(0, MAX_ITEM_CHARS - 1).join('') + '…' : t;
 };
 
-/** `{ hosts, handover, compare }`, or `{ error }`. An empty or missing --hosts value is valid. */
+/** What ends a --hosts value: the script's other options. Anything else is the value. */
+const isOption = a => a === '--handover' || a === '--compare' || a.startsWith('--handover=') || a.startsWith('--hosts=');
+
+/**
+ * `{ hosts, handover, compare }`, or `{ error }`. An empty or missing --hosts value is valid; a value
+ * that starts with `--` is still a value (a malformed host entry, dropped later).
+ */
 function parseArgs(argv) {
   const opts = { hosts: '', handover: null, compare: false };
   for (let i = 0; i < argv.length; i++) {
@@ -428,7 +503,7 @@ function parseArgs(argv) {
       opts.handover = eq[2];
     } else if (a === '--hosts') {
       const next = argv[i + 1];
-      if (next !== undefined && !String(next).startsWith('--')) opts.hosts = String(argv[++i]);
+      if (next !== undefined && !isOption(String(next))) opts.hosts = String(argv[++i]);
       else opts.hosts = '';
     } else if (a === '--handover') {
       const next = argv[i + 1];
@@ -453,11 +528,12 @@ function report(opts, cwd, exec, out) {
   let text = null;
   let note = found.note;
   if (found.file) {
-    try {
-      text = fs.readFileSync(found.file, 'utf8');
-    } catch {
-      note = `${FILE_NAME} could not be read: left alone`;
-    }
+    const r = readRegular(found.file);
+    if (has(r, 'text')) text = r.text;
+    else if (r.problem === 'too large') note = TOO_LARGE;
+    else if (r.problem === 'link') note = `${FILE_NAME} is a symbolic link: left alone`;
+    else if (r.problem === 'not a regular file') note = `${FILE_NAME} is not a regular file: left alone`;
+    else if (r.problem !== 'missing') note = `${FILE_NAME} could not be read: left alone`;
   }
   if (text === null) {
     out.push('topics: none');
@@ -487,14 +563,9 @@ function report(opts, cwd, exec, out) {
   unlinked.slice(0, MAX_UNLINKED).forEach((t, i) => out.push(`${i + 1}. ${shown(t.text)}`));
 
   if (!opts.compare) return;
-  let baseline = null;
-  if (handover) {
-    try {
-      baseline = baselineOf(fs.readFileSync(handover, 'utf8'));
-    } catch {
-      baseline = null;
-    }
-  }
+  // The handover is read like TOPICS.md: a regular file of at most 1 MiB, never through a link.
+  const read = handover ? readRegular(handover) : null;
+  const baseline = read && has(read, 'text') ? baselineOf(read.text) : null;
   if (!baseline) {
     out.push('baseline: none');
     return;
@@ -502,9 +573,9 @@ function report(opts, cwd, exec, out) {
   out.push(`baseline: ${formatStates(Object.keys(baseline), baseline)}`);
   const current = Object.fromEntries(tokens.map(t => [t, has(states, t) ? states[t] : '?']));
   const d = diffStates(baseline, current);
-  if (d.changed.length) out.push(`changed: ${d.changed.map(([t, was, now]) => `${t} ${was} -> ${now}`).join(' · ')}`);
-  if (d.added.length) out.push(`added: ${d.added.map(([t, now]) => `${t} ${now}`).join(' · ')}`);
-  if (d.dropped.length) out.push(`dropped: ${d.dropped.join(' · ')}`);
+  if (d.changed.length) out.push(`changed: ${listLine(d.changed.map(([t, was, now]) => `${t} ${was} -> ${now}`))}`);
+  if (d.added.length) out.push(`added: ${listLine(d.added.map(([t, now]) => `${t} ${now}`))}`);
+  if (d.dropped.length) out.push(`dropped: ${listLine(d.dropped)}`);
 }
 
 /**

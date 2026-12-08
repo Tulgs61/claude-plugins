@@ -87,6 +87,7 @@ test('parity: parseRemote agrees', () => {
   }
 });
 
+// Zero-padded tokens (#012) are left out of the state checks: the topics side looks them up by text and misses them.
 // The kind-independent part of what the topics list shows for a link.
 const word = s => core.chip({ kind: s.kind, state: s.state }).replace(/^PR /, '');
 
