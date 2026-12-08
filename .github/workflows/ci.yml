@@ -72,6 +72,18 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Hooks modules (mods) carry *.test.tsx files that only the engine can run.
+      - name: Test hooks modules
+        shell: bash
+        run: |
+          for d in plugins/*/; do
+            if [ -f "$d/hooks/hooks.json" ] && grep -q '"modules"' "$d/hooks/hooks.json"; then
+              echo "::group::$d"
+              claude plugin test "$d"
+              echo "::endgroup::"
+            fi
+          done
+
   actionlint:
     name: lint workflows
     runs-on: ubuntu-latest

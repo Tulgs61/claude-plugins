@@ -66,7 +66,18 @@ for (const entry of entries) {
 
   test(`${entry.name}: every hook in hooks/hooks.json refers to an existing file in the plugin`, () => {
     const dir = pluginDir(entry);
-    const { hooks } = readJson(hooksPath);
+    const { hooks, modules } = readJson(hooksPath);
+    if (modules !== undefined) {
+      // A hooks module (mod): each path is relative to hooks.json itself and must stay in the plugin.
+      assert.ok(Array.isArray(modules) && modules.length > 0, 'modules must be a non-empty array of paths');
+      for (const m of modules) {
+        assert.equal(typeof m, 'string', `module path must be a string: ${JSON.stringify(m)}`);
+        const target = path.resolve(path.dirname(hooksPath), m);
+        assert.ok(inside(target, dir), `module path leaves the plugin: ${m}`);
+        assert.ok(isFile(target), `module refers to a missing file: ${m}`);
+      }
+      if (hooks === undefined) return;
+    }
     assert.ok(hooks && typeof hooks === 'object', 'hooks.json needs a hooks object');
     let checked = 0;
     for (const [event, groups] of Object.entries(hooks)) {

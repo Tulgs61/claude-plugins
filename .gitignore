@@ -3,3 +3,6 @@
 .claude/private/
 .DS_Store
 node_modules/
+# Written by Claude Code when it loads a hooks module from its folder
+plugins/*/.claude-plugin/types/
+plugins/*/tsconfig.json

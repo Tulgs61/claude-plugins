@@ -1,0 +1,321 @@
+import { expect, test } from 'claude-code/testing'
+
+const FILE = '/repo/TOPICS.md'
+const START = '# Topics\n\n- [ ] alpha #3\n  - [ ] child one\n- [x] done topic\n'
+
+const PANE = {
+  plugin: 'topics',
+  component: 'Pane',
+  requestId: 'topics',
+  props: {
+    title: 'Topics',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+    view: {},
+  },
+} as const
+
+type Run = { exitCode: number; stdout: string; stderr: string; isStdoutTruncated: boolean; isStderrTruncated: boolean }
+type Disk = {
+  text: string | null
+  version: number
+  writes: number
+  beforeWrite?: (ifVersion?: number) => void
+  run?: (argv: string[]) => Run | undefined
+}
+const ran = (stdout: string, exitCode = 0): Run => ({ exitCode, stdout, stderr: exitCode ? 'no' : '', isStdoutTruncated: false, isStderrTruncated: false })
+
+/** Hooks standing for the engine: a git repo at /repo, a file system of one file, no gh. */
+function engine(on: any, disk: Disk) {
+  const store = new Map<string, unknown>()
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => (store.set(e.key, e.value), { value: undefined }))
+  on('store.delete', (_: unknown, e: { key: string }) => (store.delete(e.key), { value: undefined }))
+  on('clock.every', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'topics' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__topics__topics' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    const custom = disk.run?.(e.argv)
+    if (custom) return { value: custom }
+    if (e.argv.includes('--git-common-dir')) return { value: ran('/repo/.git\n') }
+    return { value: ran('', 1) }
+  })
+  on('fs.stat', () => {
+    if (disk.text === null) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: disk.text.length, mtimeMs: disk.version, isLink: false, version: disk.version } }
+  })
+  on('fs.exists', () => ({ value: disk.text !== null }))
+  on('fs.read', () => {
+    if (disk.text === null) throw new Error('ENOENT')
+    return { value: disk.text }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string; ifVersion?: number }) => {
+    expect(e.path).toBe(FILE)
+    disk.beforeWrite?.(e.ifVersion)
+    const current = disk.text === null ? 0 : disk.version
+    if (e.ifVersion !== undefined && e.ifVersion !== current) return { value: { isSet: false, version: current } }
+    disk.text = e.text
+    disk.version = current + 1
+    disk.writes++
+    return { value: { isSet: true, version: disk.version } }
+  })
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: the pane lists topics, folds, ticks and adds`, async ($, on) => {
+    const disk: Disk = { text: START, version: 1, writes: 0 }
+    engine(on, disk)
+    await $.session.start({ cwd: '/repo/sub', surface, isInteractive: true })
+
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect((await ui.find({ type: 'Text', text: /alpha/ }))?.text).toContain('alpha #3')
+    expect(await ui.find({ type: 'Text', text: /child one/ })).toBeUndefined()
+
+    await ui.press({ key: 'fold:1' })
+    expect((await ui.find({ type: 'Text', text: /child one/ }))?.text).toContain('child one')
+
+    await ui.press({ key: 'tick:1.1' })
+    expect(disk.text).toContain('  - [x] child one')
+
+    await ui.input({ key: 'entry:add:', text: 'beta' })
+    expect(disk.text).toContain('- [ ] beta')
+    await ui.unmount()
+  })
+}
+
+test('a delete asks first, and /topics undo restores it', async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'del:1' })
+  expect(disk.text).toContain('alpha')
+  await ui.press({ key: 'yes:1' })
+  expect(disk.text).not.toContain('alpha')
+  expect(disk.text).not.toContain('child one')
+  await ui.unmount()
+
+  const undone = await $.command.run({ command: 'topics', args: 'undo' } as never)
+  expect(disk.text).toBe(START)
+  expect(String((undone as { text?: string }).text)).toContain('restored')
+})
+
+test('the tool refuses a stale path and answers with the current list', async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+
+  const stale = await $.tool.call({ tool: 'mcp__topics__topics', op: 'check', target: '1', expect: 'gamma' } as never)
+  expect(JSON.stringify(stale)).toContain('the list changed')
+  expect(disk.writes).toBe(0)
+
+  const ok = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'gamma', parent: '1', expect: 'alpha #3' } as never)
+  expect(JSON.stringify(ok)).toContain('added')
+  expect(disk.text).toContain('  - [ ] gamma')
+})
+
+test('a write that loses the version race is applied again to the new text', async ($, on) => {
+  let raced = false
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    // Another writer lands between this plugin's read and its write, once.
+    beforeWrite: ifVersion => {
+      if (raced || ifVersion !== 1) return
+      raced = true
+      disk.text = START + '- [ ] from elsewhere\n'
+      disk.version = 2
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'add mine' } as never)
+  expect(disk.text).toContain('- [ ] from elsewhere')
+  expect(disk.text).toContain('- [ ] mine')
+})
+
+test('without TOPICS.md the pane offers to start one', async ($, on) => {
+  const disk: Disk = { text: null, version: 0, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /No TOPICS\.md yet/ }))?.text).toContain('No TOPICS.md yet')
+  await ui.input({ key: 'entry:add:', text: 'first' })
+  expect(disk.text).toBe('# Topics\n\n- [ ] first\n')
+  await ui.unmount()
+})
+
+test('a merged PR ticks its entry once, and a reopened entry stays open', async ($, on) => {
+  const toasts: string[] = []
+  ;(on as any)('ui.toast', (_: unknown, e: { text: string }) => (toasts.push(e.text), { value: undefined }))
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    run: argv => {
+      if (argv.includes('remote')) return ran('git@github.com:o/r.git\n')
+      if (argv[0] !== 'gh') return undefined
+      expect(argv).toContain('owner=o')
+      expect(argv).toContain('name=r')
+      return ran(JSON.stringify({ data: { repository: { n3: { __typename: 'PullRequest', state: 'MERGED', commits: { nodes: [] } } } } }))
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(disk.text).toContain('- [x] alpha #3')
+  expect(toasts.join(' ')).toContain('alpha #3')
+
+  await $.tool.call({ tool: 'mcp__topics__topics', op: 'uncheck', target: '1', expect: 'alpha #3' } as never)
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(disk.text).toContain('- [ ] alpha #3')
+})
+
+test("the user's edits reach Claude as a note before the next prompt", async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  const appended: string[] = []
+  const raw = on as any
+  raw('session.append', (_: unknown, e: { message: { content: { text: string }[] } }, next: (e: unknown) => unknown) => {
+    appended.push(e.message.content.map(c => c.text).join(''))
+    return next(e)
+  })
+  raw('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__topics__topics', op: 'list' } as never)
+
+  await $.prompt.submit({ text: 'hello' } as never)
+  expect(appended).toHaveLength(0)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tick:1' })
+  await ui.unmount()
+  await $.prompt.submit({ text: 'next' } as never)
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('1 [x] alpha #3')
+  expect(appended[0]).toContain('```text')
+
+  await $.prompt.submit({ text: 'again' } as never)
+  expect(appended).toHaveLength(1)
+})
+
+test('in a thread whose prompt carries the rules, the note is just the changed list', async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  const appended: string[] = []
+  const raw = on as any
+  raw('session.append', (_: unknown, e: { message: { content: { text: string }[] } }, next: (e: unknown) => unknown) => {
+    appended.push(e.message.content.map(c => c.text).join(''))
+    return next(e)
+  })
+  raw('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  raw('prompt.compose', () => ({ sections: [] }))
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const composed = await ($ as any).prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })
+  expect(JSON.stringify(composed)).toContain('topics:list')
+
+  await $.command.run({ command: 'topics', args: 'add beta' } as never)
+  await $.prompt.submit({ text: 'next' } as never)
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toStartWith('The topics list changed since you last saw it:')
+  expect(appended[0]).toContain('beta')
+  expect(appended[0]).not.toContain('# Topics list')
+})
+
+test('a remote on an unlisted host is never asked; a listed one is', async ($, on) => {
+  const calls: string[] = []
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    run: argv => {
+      calls.push(argv[0] ?? '')
+      if (argv.includes('remote')) return ran('git@gitlab-mirror.example.org:g/r.git\n')
+      if (argv[0] === 'glab') return ran(JSON.stringify({ state: 'opened' }))
+      return undefined
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(calls).not.toContain('glab')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /not in the plugin's forge hosts/ }))?.text).toContain('gitlab-mirror.example.org')
+  await ui.unmount()
+})
+
+test('a listed extra host is asked', { options: { forgeHosts: 'gitlab-mirror.example.org' } }, async ($, on) => {
+  const calls: string[] = []
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    run: argv => {
+      calls.push(argv.join(' '))
+      if (argv.includes('remote')) return ran('git@gitlab-mirror.example.org:g/r.git\n')
+      if (argv[0] === 'glab') return ran(JSON.stringify({ state: 'opened' }))
+      return undefined
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(calls.join('\n')).toContain('glab api projects/g%2Fr/issues/3 --hostname gitlab-mirror.example.org')
+})
+
+test('undo refuses once the list changed after the removal', async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__topics__topics', op: 'remove', target: '1', expect: 'alpha #3' } as never)
+  await $.command.run({ command: 'topics', args: 'add later work' } as never)
+  const r = await $.command.run({ command: 'topics', args: 'undo' } as never)
+  expect(String((r as { text?: string }).text)).toContain('undo would discard')
+  expect(disk.text).toContain('later work')
+  expect(disk.text).not.toContain('alpha')
+})
+
+test('an auto-tick whose write loses the race still ticks, once', async ($, on) => {
+  let raced = false
+  const toasts: string[] = []
+  ;(on as any)('ui.toast', (_: unknown, e: { text: string }) => (toasts.push(e.text), { value: undefined }))
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    beforeWrite: ifVersion => {
+      if (raced || ifVersion !== 1) return
+      raced = true
+      disk.text = START + '- [ ] from elsewhere\n'
+      disk.version = 2
+    },
+    run: argv => {
+      if (argv.includes('remote')) return ran('git@github.com:o/r.git\n')
+      if (argv[0] === 'gh') return ran(JSON.stringify({ data: { repository: { n3: { __typename: 'PullRequest', state: 'MERGED', commits: { nodes: [] } } } } }))
+      return undefined
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(disk.text).toContain('- [x] alpha #3')
+  expect(disk.text).toContain('from elsewhere')
+  expect(toasts).toHaveLength(1)
+})
+
+test('renaming the second of two identical entries renames that one', async ($, on) => {
+  const disk: Disk = { text: '- [ ] dup\n- [ ] dup\n', version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'edit:2' })
+  await ui.input({ key: 'entry:rename:2', text: 'renamed' })
+  expect(disk.text).toBe('- [ ] dup\n- [ ] renamed\n')
+  await ui.unmount()
+})

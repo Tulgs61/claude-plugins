@@ -1,0 +1,29 @@
+{
+  "name": "topics",
+  "version": "0.1.0",
+  "description": "A persistent, foldable topics list per repository (TOPICS.md) that you and Claude both keep: topics, features and steps in a side panel and /topics, with live GitHub/GitLab issue and PR state and entries that tick themselves when their PR merges.",
+  "author": {
+    "name": "Tulgs61"
+  },
+  "homepage": "https://github.com/Tulgs61/claude-plugins",
+  "repository": "https://github.com/Tulgs61/claude-plugins",
+  "license": "MIT",
+  "keywords": [
+    "topics",
+    "todo",
+    "checklist",
+    "panel",
+    "github",
+    "gitlab",
+    "session"
+  ],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "forgeHosts": {
+      "type": "string",
+      "title": "Extra forge hosts",
+      "description": "Self-hosted GitHub Enterprise or GitLab hosts whose issue and PR state the topics list may fetch with gh or glab, separated by spaces or commas (for example gitlab.example.com). github.com and gitlab.com are always allowed.",
+      "default": ""
+    }
+  }
+}

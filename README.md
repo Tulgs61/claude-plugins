@@ -1,13 +1,15 @@
 # tulgs61-plugins
 
-A Claude Code plugin marketplace with three plugins: two for longer, multi-session and multi-agent work,
-and one for deciding UI designs by clicking through variants.
+A Claude Code plugin marketplace with four plugins: two for longer, multi-session and multi-agent work,
+one for deciding UI designs by clicking through variants, and one that keeps a shared topics list per
+repository.
 
 | Plugin | What it does |
 |---|---|
 | [`handover`](plugins/handover/README.md) | Session continuity. `/handover` writes one `HANDOVER.md` per repository (merged in place, with branch, SHA, PR and CI state), `/pickup` continues from it after a drift check, and `/fresh <next prompt>` clears the context and carries the next prompt across `/clear`. A SessionStart hook re-injects the handover after `/fresh` and asks Claude to re-read the active plan and task ledger after compaction or resume. |
 | [`tasks-ledger`](plugins/tasks-ledger/README.md) | Runs a list of tasks as a delegated, reviewed workflow. `/tasks` plans a JSON task ledger (acceptance, proof, file ownership, dependencies, budget), then the `tasks-engine` workflow starts one implementer per task in its own git worktree, an independent reviewer per task, dependency-ordered local merges and, only if you asked, one draft PR per task. Two hooks block implementer dispatches without proof and budget and send Claude back to work when the project's verify command fails at the end of a turn. |
 | [`mockup-loop`](plugins/mockup-loop/README.md) | Pick UI variants by clicking. `/mockup-loop:click-loop` renders 2-4 variants side by side in one local page served on `127.0.0.1`, you click the one that fits, Claude builds the next round from your pick and the page reloads itself, until the design fits and is implemented 1:1. A small Node CLI serves the page, records picks and wakes Claude through a background waiter. No hooks. |
+| [`topics`](plugins/topics/README.md) | A topics list per repository that you and Claude both keep. `TOPICS.md` holds topics, features and steps as a nested checklist; a side panel (`/topics`) folds, ticks, adds and deletes entries, Claude edits it through a tool, issue and PR numbers show their live GitHub or GitLab state, and an entry ticks itself once its PRs are merged. A hooks module (mod); needs Claude Code 2.1.335 or later. |
 
 The plugins are independent; install any of them. Each plugin README has the full reference.
 
@@ -31,6 +33,7 @@ Then install the plugins you want. The install id is `<plugin>@<marketplace>`:
 /plugin install handover@tulgs61-plugins
 /plugin install tasks-ledger@tulgs61-plugins
 /plugin install mockup-loop@tulgs61-plugins
+/plugin install topics@tulgs61-plugins
 ```
 
 The same works from a shell with `claude plugin marketplace add ...` and `claude plugin install ...`.
@@ -102,6 +105,9 @@ organisation.
   [tasks-ledger requirements](plugins/tasks-ledger/README.md#requirements).
 - For `mockup-loop`: a browser on the same machine as Claude Code, since the mockup page is served on
   `127.0.0.1` only. See [mockup-loop requirements](plugins/mockup-loop/README.md#requirements).
+- For `topics`: Claude Code 2.1.335 or later in the terminal or the desktop app, where hooks modules
+  (mods) load. The mod API is early access. Elsewhere only its `/topics:show` skill loads. See
+  [topics requirements](plugins/topics/README.md#requirements).
 
 ## The `.claude/verify.cmd` opt-in
 
@@ -201,6 +207,12 @@ only when it is a regular file owned by you and not group- or world-writable. Se
   them from a foreign `Origin`, serves only files inside its loop directory (never `picks.jsonl`, `server.json`
   or dotfiles), and exits after 30 idle minutes or 4 hours. It has no hooks. The text note of a pick is
   treated as untrusted data. See [mockup-loop security](plugins/mockup-loop/README.md#security).
+- **`topics` runs a hooks module in every session** where it is enabled, not a Node script: it reads
+  `TOPICS.md` in the main checkout every 2 seconds (size and modification time), writes only that file,
+  and, when the list holds issue or PR numbers, runs read-only `gh api graphql` or `glab api` calls with
+  your credentials at session start, every 5 minutes and on request, only against `github.com`,
+  `gitlab.com` and hosts you list in its `forgeHosts` setting. The file's text reaches Claude fenced as untrusted data. See
+  [topics security](plugins/topics/README.md#security).
 
 To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
@@ -212,6 +224,8 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 plugins/handover/                 handover plugin
 plugins/tasks-ledger/             tasks-ledger plugin
 plugins/mockup-loop/              mockup-loop plugin
+plugins/topics/                   topics plugin (hooks module)
+docs/plans/                       implementation plans
 docs/specs/                       design specs
 tests/marketplace.test.mjs        manifest consistency, verify.mjs leak-list handling
 scripts/verify.mjs                repo check: leak scan, JSON, JS syntax, all tests
@@ -238,8 +252,9 @@ How to propose changes and cut a release is described in [CONTRIBUTING.md](CONTR
 ## Origin and status
 
 `handover` and `tasks-ledger` were reimplemented from the behaviour specs in [docs/specs](docs/specs/).
-`mockup-loop` was extracted from a personal Claude Code setup and packaged as a plugin. Every plugin is at
-version 0.1.0.
+`mockup-loop` was extracted from a personal Claude Code setup and packaged as a plugin. `topics` was
+designed in [docs/specs](docs/specs/2026-12-08-topics.md) and built as a hooks module. Each plugin's
+current version is in the marketplace manifest and its changelog section.
 
 Tested by hand on macOS with Node 26. CI runs the checks on Linux, macOS and Windows; the `handover` and
 `tasks-ledger` test suites are POSIX-only.
