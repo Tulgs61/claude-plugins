@@ -19,6 +19,8 @@ const PANE = {
 
 type Run = { exitCode: number; stdout: string; stderr: string; isStdoutTruncated: boolean; isStderrTruncated: boolean }
 type Disk = {
+  link?: boolean
+  reads?: number
   text: string | null
   version: number
   writes: number
@@ -46,10 +48,11 @@ function engine(on: any, disk: Disk) {
   })
   on('fs.stat', () => {
     if (disk.text === null) throw new Error('ENOENT')
-    return { value: { kind: 'file', size: disk.text.length, mtimeMs: disk.version, isLink: false, version: disk.version } }
+    return { value: { kind: 'file', size: disk.text.length, mtimeMs: disk.version, isLink: !!disk.link, version: disk.version } }
   })
   on('fs.exists', () => ({ value: disk.text !== null }))
   on('fs.read', () => {
+    disk.reads = (disk.reads ?? 0) + 1
     if (disk.text === null) throw new Error('ENOENT')
     return { value: disk.text }
   })
@@ -317,5 +320,21 @@ test('renaming the second of two identical entries renames that one', async ($, 
   await ui.press({ key: 'edit:2' })
   await ui.input({ key: 'entry:rename:2', text: 'renamed' })
   expect(disk.text).toBe('- [ ] dup\n- [ ] renamed\n')
+  await ui.unmount()
+})
+
+test('a TOPICS.md that is a symbolic link is never read or written', async ($, on) => {
+  const disk: Disk = { link: true, text: '- [ ] looks like an entry\nsecret line\n', version: 1, writes: 0 }
+  ;(on as any)('ui.toast', () => ({ value: undefined }))
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const listed = await $.tool.call({ tool: 'mcp__topics__topics', op: 'list' } as never)
+  expect(JSON.stringify(listed)).not.toContain('looks like an entry')
+  const added = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'x' } as never)
+  expect(JSON.stringify(added)).toContain('symbolic link')
+  expect(disk.writes).toBe(0)
+  expect(disk.reads ?? 0).toBe(0)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /symbolic link/ }))?.text).toContain('left alone')
   await ui.unmount()
 })

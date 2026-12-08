@@ -363,3 +363,8 @@ version `<version>` is tagged `<name>--v<version>`.
 - Version-checked writes that re-apply an edit after a concurrent write, edits by path checked against
   the entry's text, and `/topics undo` after a delete or prune while nothing else changed since.
 - The `/topics:show` skill as a fallback where the panel and tool do not load.
+
+#### Security
+
+- A `TOPICS.md` that is a symbolic link, not a regular file, or resolves outside the repository root is
+  never read or written.

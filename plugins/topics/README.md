@@ -116,6 +116,9 @@ picks up outside edits within 2 seconds.
   it, so only `github.com`, `gitlab.com` and the hosts you list in `forgeHosts` are asked. Numbers come
   from `#`/`!` tokens (digits only); owner and repository go in as GraphQL variables; a remote whose
   owner, repository or host starts with `-` is ignored.
+- **It reads and writes only a regular `TOPICS.md`.** A symbolic link, anything that is not a regular
+  file, or a file that resolves outside the repository root is left alone (never read, never written),
+  and the panel says why; a cloned repository could otherwise point the list at a file elsewhere.
 - **It writes only `TOPICS.md`** in the main checkout, and keeps two kinds of keys in its own plugin
   store: link keys that were auto-ticked, and the file text from before and after the last delete or
   prune (for `/topics undo`).

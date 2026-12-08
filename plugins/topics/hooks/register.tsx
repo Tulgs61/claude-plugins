@@ -33,6 +33,7 @@ let stamp = ''
 let statuses: Record<string, TopicsStatus> = {}
 let inflight: Promise<void> | null = null
 let hosts = new Set(['github.com', 'gitlab.com'])
+let realRoot: string | null = null
 // What Claude last saw of the list (the prompt section, a tool result or a note). A change made
 // by anyone else reaches Claude as a note before its next prompt.
 let claudeSaw: string | null | undefined = undefined
@@ -66,15 +67,40 @@ async function sync($: $, patch: Partial<TopicsView> = {}) {
   await update($, view, v => ({ ...v, text, file, statuses, ...patch }))
 }
 
+class Refused extends Error {}
+
+/**
+ * The file's status, or null when it does not exist. A cloned repository could ship TOPICS.md as a
+ * link to a file elsewhere, so a link, anything but a regular file, or a file that resolves outside
+ * the repository root is refused: never read, never written.
+ */
+async function inspect($: $, path: string) {
+  // A file that cannot be stat'ed counts as absent: a write then only lands while it is absent
+  // (ifVersion 0), so an unreadable file that exists is never overwritten.
+  const st = await $.fs.stat(path, { resolve: true }).catch(() => null)
+  if (!st) return null
+  if (st.isLink) throw new Refused(`${core.FILE_NAME} is a symbolic link; the topics list only uses a regular file, so it is left alone`)
+  if (st.kind !== 'file') throw new Refused(`${core.FILE_NAME} is not a regular file, so it is left alone`)
+  if (realRoot && st.realPath && dirname(st.realPath) !== realRoot) {
+    throw new Refused(`${core.FILE_NAME} resolves outside the repository root, so it is left alone`)
+  }
+  return st
+}
+
 /** Re-reads TOPICS.md when its size or modification time changed. */
 async function poll($: $, force = false) {
   if (!file) return
   let next = ''
   try {
-    const st = await $.fs.stat(file)
-    next = `${st.mtimeMs}:${st.size}`
-  } catch {
-    next = 'missing'
+    const st = await inspect($, file)
+    next = st ? `${st.mtimeMs}:${st.size}` : 'missing'
+  } catch (err) {
+    if (!(err instanceof Refused)) return
+    if (!force && stamp === 'refused') return
+    stamp = 'refused'
+    text = null
+    await sync($, { note: err.message })
+    return
   }
   if (!force && next === stamp) return
   if (next === 'missing') text = null
@@ -90,10 +116,10 @@ async function poll($: $, force = false) {
 
 async function snapshot($: $, path: string): Promise<{ text: string; version: number }> {
   for (let i = 0; i < 3; i++) {
-    const before = await $.fs.stat(path).catch(() => null)
+    const before = await inspect($, path)
     if (!before) return { text: '', version: 0 }
     const body = await $.fs.read(path)
-    const after = await $.fs.stat(path).catch(() => null)
+    const after = await inspect($, path)
     if (before.version === undefined) throw new Error(`the file system gives ${core.FILE_NAME} no version, so it is not written`)
     if (after && after.version === before.version) return { text: body, version: before.version }
   }
@@ -108,7 +134,12 @@ async function snapshot($: $, path: string): Promise<{ text: string; version: nu
 async function mutate($: $, fn: (doc: core.Doc) => core.Result, keepBackup = false): Promise<core.Result> {
   if (!file) return { error: 'the topics list has no location yet' }
   for (let attempt = 0; attempt < 4; attempt++) {
-    const current = await snapshot($, file)
+    let current
+    try {
+      current = await snapshot($, file)
+    } catch (err) {
+      return { error: String(err instanceof Error ? err.message : err) }
+    }
     const doc = core.parse(current.text)
     const result = fn(doc)
     const out = core.serialize(doc)
@@ -260,6 +291,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     root = await findRoot($, e.cwd)
     file = `${root}/${core.FILE_NAME}`
+    realRoot = (await $.fs.stat(root, { resolve: true }).catch(() => null))?.realPath?.replace(/[\\/]+$/, '') ?? null
     stamp = ''
     await poll($, true)
     await $.command.register({
