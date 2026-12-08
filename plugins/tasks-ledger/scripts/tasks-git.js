@@ -1376,9 +1376,9 @@ function untrackedBlockers(output) {
 // never touch the worktree while the first one is alive. A lock whose process is gone, or that is older
 // than LOCK_TTL_MS, is taken over.
 function withMergeLock(integration, fn) {
-  const lockPath = path.join(gitOk(integration, 'rev-parse', '--absolute-git-dir'), 'tasks-ledger-merge.lock');
+  const mergeLockFile = path.join(gitOk(integration, 'rev-parse', '--absolute-git-dir'), 'tasks-ledger-merge.lock');
   const take = () => {
-    const fd = fs.openSync(lockPath, 'wx');
+    const fd = fs.openSync(mergeLockFile, 'wx');
     fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
     fs.closeSync(fd);
   };
@@ -1388,7 +1388,7 @@ function withMergeLock(integration, fn) {
     if (e.code !== 'EEXIST') throw e;
     let holder = null;
     try {
-      holder = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      holder = JSON.parse(fs.readFileSync(mergeLockFile, 'utf8'));
     } catch {
       holder = null;
     }
@@ -1397,13 +1397,13 @@ function withMergeLock(integration, fn) {
     const at = Number(holder && holder.at);
     const live = holder && at > bootedAt && Date.now() - at < LOCK_TTL_MS && processAlive(holder.pid);
     if (live) fail(`another merge is running in ${integration} (pid ${holder.pid}); try again when it has finished`, { locked: true });
-    fs.rmSync(lockPath, { force: true });
+    fs.rmSync(mergeLockFile, { force: true });
     take();
   }
   try {
     return fn();
   } finally {
-    fs.rmSync(lockPath, { force: true });
+    fs.rmSync(mergeLockFile, { force: true });
   }
 }
 
