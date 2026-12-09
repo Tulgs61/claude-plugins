@@ -72,8 +72,9 @@ this session touched.
      it into a command line. Write the title yourself in plain words, carrying over no backticks,
      `$`, quotes or backslashes from the entry, and put it on the command line in single quotes,
      writing any single quote inside it as `'\''`. Pass the body through a file outside the
-     repository: `gh issue create --label follow-up --title '<title>' --body-file <file>`. With
-     `glab`, pass it as `--description '<body>'` under the same single-quote rule;
+     repository, written with the file-writing tool and not by a shell command:
+     `gh issue create --label follow-up --title '<title>' --body-file <file>`. With `glab`, pass it
+     as `--description '<body>'` under the same single-quote rule;
    - put the new number into that entry of `TOPICS.md`. When the `mcp__topics__topics` tool is
      listed, call its `list`, then `rename` with the entry's path as `target`, its text plus
      ` #<n>` as `text` and its text as listed as `expect`. Otherwise edit that one line of the file

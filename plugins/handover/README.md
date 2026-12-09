@@ -146,7 +146,8 @@ A project's own `CLAUDE.md` that says otherwise wins.
   created only by `/handover`, after your yes.
 - **Entry text never reaches a shell.** `/handover` writes an issue's title itself in plain words, puts
   it in single quotes (a single quote inside written as `'\''`), and passes the body through a file
-  (`--body-file`) on GitHub; text from `TOPICS.md` is never pasted into a command line.
+  (`--body-file`) on GitHub, or single-quoted in the same way on GitLab; text from `TOPICS.md` is
+  never pasted into a command line.
 
 ## Tests
 
