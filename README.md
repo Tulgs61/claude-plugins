@@ -273,10 +273,11 @@ How to propose changes and cut a release is described in [CONTRIBUTING.md](CONTR
 Each plugin's current version is in the marketplace manifest and its changelog section.
 
 CI runs `node scripts/verify.mjs` on Linux and macOS with Node 22 and 24. On Windows the JSON and
-syntax checks cover every file, but of the tests only the `mockup-loop` suite and the two
-`tasks-ledger` tests of approving a check on native Windows run; the `session-handover` and
-`tasks-ledger` test suites are POSIX-only. CI has no leak pattern file, so the leak scan is skipped on
-every runner.
+syntax checks cover every file, and of the tests the `mockup-loop` and `topics-list` suites, the root
+tests and the two `tasks-ledger` tests of approving a check on native Windows run. The
+`session-handover` and `tasks-ledger` suites are not run there, because some of their tests fail on
+Windows ([#47](https://github.com/Tulgs61/claude-plugins/issues/47)). CI has no leak pattern file, so
+the leak scan is skipped on every runner.
 
 ## License
 

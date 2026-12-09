@@ -37,11 +37,20 @@ jobs:
         if: runner.os != 'Windows'
         run: node scripts/verify.mjs
 
-      # session-handover and tasks-ledger rely on POSIX shells and paths; on Windows the mockup-loop suite runs, and
-      # of tasks-ledger only the tests of approving a check on native Windows.
-      - name: Verify (mockup-loop only)
+      # On Windows the suites of mockup-loop and topics-list and the root tests run. The session-handover and
+      # tasks-ledger suites have tests that fail there (issue #47); of tasks-ledger only the tests of approving a
+      # check on native Windows run.
+      - name: Verify (mockup-loop)
         if: runner.os == 'Windows'
         run: node scripts/verify.mjs --only plugins/mockup-loop
+
+      - name: Verify (topics-list)
+        if: runner.os == 'Windows'
+        run: node scripts/verify.mjs --only plugins/topics-list
+
+      - name: Verify (root tests)
+        if: runner.os == 'Windows'
+        run: node scripts/verify.mjs --only tests
 
       - name: Test tasks-ledger approval on native Windows
         if: runner.os == 'Windows'
