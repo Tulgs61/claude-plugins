@@ -14,7 +14,7 @@ your project.
 
 ## Requirements
 
-- Claude Code 2.1.139 or later, with plugin support.
+- Claude Code with plugin support. The plugin has no hooks, so it needs no particular version.
 - Node.js on `PATH`. Only built-ins are used; nothing is installed from npm.
 - A browser on the same machine as Claude Code (the page is served on `127.0.0.1`).
 - Optional: a browser tool in the session, so Claude can send screenshots and verify the final result.

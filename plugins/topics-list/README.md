@@ -137,7 +137,8 @@ See [GitHub and GitLab](#github-and-gitlab).
   plugin (see [Where the list lives](#where-the-list-lives)).
 - In the plugin's own store: the link keys that were auto-ticked, and the file text from before and
   after the last delete or prune (for `/topics undo`).
-- The panel's saved view (which entries are unfolded), kept by Claude Code under the plugin's id.
+- The panel's saved view (the list as last read, its link states and which entries are unfolded), kept by
+  Claude Code under the plugin's id.
 
 Ticking an entry never writes to GitHub or GitLab.
 

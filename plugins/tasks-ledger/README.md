@@ -200,7 +200,7 @@ clear and count each other's state. The state is kept per session and project, i
 | `PostToolUse` on `Edit\|Write\|MultiEdit\|NotebookEdit` | [`verify-gate.js`](hooks/verify-gate.js) | Marks the edited file's project (its repository or worktree root) dirty for this session. |
 | `Stop`, `SubagentStop` | [`verify-gate.js`](hooks/verify-gate.js) | If the stopping session's or subagent's project is dirty, looks for `.claude/verify.cmd`: inside a repository from the working directory upward to the nearest directory that contains `.git` (the repository or worktree root) inclusive, nearest file wins; outside any repository only `<cwd>/.claude/verify.cmd`. On POSIX a `verify.cmd` not owned by the current user or group/world-writable is skipped, with a one-time warning. An unapproved command is skipped and the approve command is shown once per check directory in each session (see [verify consent](../../README.md#the-claudeverifycmd-opt-in)). Runs an approved one with bash in the directory where it was found, in its own process group, with a 3-minute timeout after which the whole group is ended (on Windows only the direct child). On failure it blocks that stop (exit 2) and hands Claude the output tail. It blocks once per stop chain: a stop that follows a block (`stop_hook_active`) is allowed without re-running the check. After 3 failed runs without a new edit it stops blocking and only warns. Does nothing without the file. It follows the hook input's `cwd` and ignores `CLAUDE_PROJECT_DIR`. |
 
-## Files
+## Layout
 
 ```text
 .claude-plugin/plugin.json   manifest
@@ -228,8 +228,9 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
 ## Files it writes
 
 - The ledger, `.claude/runs/YYYY-MM-DD-<topic>.json`, and next to it the run lock (`.lock`, with its
-  `.lock.guard`), the inbox of `/tasks-run add` (`.inbox.jsonl`) and the output of detached `verify` and
-  `merge` runs (`.ops-*`).
+  `.lock.guard`), the inbox of `/tasks-run add` (`.inbox.jsonl`), a copy of each inbox once it is read
+  (`.inbox.jsonl.ingested-<ms>`; these are not removed) and the output of detached `verify` and `merge`
+  runs (`.ops-*`).
 - One worktree per task under `.claude/worktrees/<topic>-*`, the local branches `task/<topic>/<Tn>`,
   `task/<topic>/<Tn>-base` and `task/<topic>/integration`, and the commits and merges on them.
   `/tasks-run cleanup` removes them once the work has landed, after a dry run and your agreement.
