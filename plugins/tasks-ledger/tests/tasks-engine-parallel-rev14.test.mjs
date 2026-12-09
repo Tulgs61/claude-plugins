@@ -1,5 +1,5 @@
 // Rev 14: the engine runs at most `maxParallel` tasks at once (3 when prepare names none). A finished
-// run returns a `/tasks cleanup` hint and never calls `cleanup`; a stopped run returns no hint.
+// run returns a `/tasks-run cleanup` hint and never calls `cleanup`; a stopped run returns no hint.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { task } from './helpers/git-sandbox.mjs';
@@ -58,7 +58,7 @@ test('a finished run gets the cleanup hint and makes no cleanup call; a stopped 
   const withoutPrs = await runEngine([task('T1', ['a/**'])]);
   assert.equal(withoutPrs.result.stopped, null);
   assert.equal(withoutPrs.counts.cleanup, undefined);
-  assert.equal(withoutPrs.result.cleanup, 'after the integration branch is merged: /tasks cleanup');
+  assert.equal(withoutPrs.result.cleanup, 'after the integration branch is merged: /tasks-run cleanup');
   assert.match(withoutPrs.opsLines.at(-1), /^finish /, 'finish stays the last helper call');
 
   const withPrs = await runEngine([task('T1', ['a/**'])], {
@@ -69,7 +69,7 @@ test('a finished run gets the cleanup hint and makes no cleanup call; a stopped 
   });
   assert.equal(withPrs.result.stopped, null);
   assert.equal(withPrs.counts.cleanup, undefined);
-  assert.equal(withPrs.result.cleanup, 'after the PRs merge: /tasks cleanup');
+  assert.equal(withPrs.result.cleanup, 'after the PRs merge: /tasks-run cleanup');
 
   const stopped = await runEngine([task('T1', ['a/**'])], {
     answers: { verify: () => ({ ok: false, error: 'verify.cmd exited 1', tail: 'boom' }) },

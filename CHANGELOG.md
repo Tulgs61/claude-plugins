@@ -84,6 +84,17 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.8.0] - 2026-12-09
+
+#### Changed
+
+- The `tasks` skill is renamed to `tasks-run`: invoke it as `/tasks-run` or `/tasks-ledger:tasks-run`,
+  with the same sub-commands (`add <task>`, `resume`, `retry <Tn>`, `status`, `cleanup`). Claude Code
+  has a built-in `/tasks` command, so the old bare name only reached this skill where a personal skill
+  shadowed the built-in; `tasks-run` sits beside `tasks-plan` and works for everyone. The old name is
+  removed with no forwarding skill, and the hints a run prints (such as the `cleanup` reminder) name
+  `/tasks-run`. Ledgers, the `tasks-engine` workflow and the helper are unchanged.
+
 ### [0.7.1] - 2026-11-11
 
 #### Fixed

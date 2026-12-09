@@ -17,7 +17,7 @@ import { sealed } from './helpers/relay.mjs';
 
 const HELPER_COMMANDS = ['cleanup', 'finish', 'merge', 'prepare', 'prs', 'status', 'sync', 'task', 'verify', 'worktree'];
 const ENGINE_ARGS = ['implementerAgent', 'keepGoing', 'ledger', 'reviewerAgent', 'runId', 'script', 'takeover'];
-const SKILLS = ['dispatch', 'tasks', 'tasks-plan'];
+const SKILLS = ['dispatch', 'tasks-run', 'tasks-plan'];
 
 const skillText = name => readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8');
 const schema = JSON.parse(readFileSync(new URL('../schemas/tasks.schema.json', import.meta.url), 'utf8'));
@@ -91,12 +91,12 @@ for (const name of SKILLS) {
   });
 }
 
-test('the tasks skill starts the engine with its required arguments and retries through the helper', () => {
-  const text = skillText('tasks');
+test('the tasks-run skill starts the engine with its required arguments and retries through the helper', () => {
+  const text = skillText('tasks-run');
   const args = engineArgsNamed(text);
-  for (const key of ['ledger', 'runId', 'script', 'takeover']) assert.ok(args.has(key), `tasks passes ${key}`);
+  for (const key of ['ledger', 'runId', 'script', 'takeover']) assert.ok(args.has(key), `tasks-run passes ${key}`);
   const spans = new Set(camelCaseSpans(text));
-  for (const key of ['implementerAgent', 'reviewerAgent']) assert.ok(spans.has(key), `tasks mentions ${key}`);
+  for (const key of ['implementerAgent', 'reviewerAgent']) assert.ok(spans.has(key), `tasks-run mentions ${key}`);
   assert.ok(helperCommandsNamed(text).has('status'), 'retry goes through the helper status command');
 });
 

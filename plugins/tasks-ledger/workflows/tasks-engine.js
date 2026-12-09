@@ -960,14 +960,14 @@ if (!finished.ok) {
   stopped = oneLine(stopped === null ? why : `${stopped}; ${why}`);
 }
 
-// A finished run says when `/tasks cleanup` can remove what it left behind. Right after the run
+// A finished run says when `/tasks-run cleanup` can remove what it left behind. Right after the run
 // nothing has landed yet (the PRs are open, or the integration branch is not merged), so a dry run
 // here would keep every item; the engine never runs cleanup itself.
 let cleanup = null;
 if (finished.ok && stopped === null) {
   cleanup = prepared.prs === true
-    ? 'after the PRs merge: /tasks cleanup'
-    : 'after the integration branch is merged: /tasks cleanup';
+    ? 'after the PRs merge: /tasks-run cleanup'
+    : 'after the integration branch is merged: /tasks-run cleanup';
 }
 
 return {
