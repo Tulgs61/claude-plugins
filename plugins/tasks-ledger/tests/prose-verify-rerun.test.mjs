@@ -52,7 +52,7 @@ test('rev5-1: acceptance is judged from the diff and code, never from an assumed
   assert.match(look, /no proof command/);
 });
 
-// 2. `topic` on refresh. Rev 7, amendment 1 replaces this topic rule; prose-rev7.test.mjs pins it.
+// 2. `topic` on refresh. Rev 7, amendment 1 replaces this topic rule; prose-unconfirmed-proof.test.mjs pins it.
 
 test('rev5-2: the not-yet-run statuses are the schema statuses that the plan leaves editable', () => {
   // Every schema status other than `todo`/`blocked` is one the plan keeps untouched, so it counts as run.

@@ -54,4 +54,4 @@ test('amendment 1: a shell left in another repository arms that root, which the 
 });
 
 // The two tests that pinned the rev 5 skill wording (cd before arming, string comparison of roots)
-// were removed: spec rev 7 replaces that amendment. See fresh-marker-rev7.test.js.
+// were removed: spec rev 7 replaces that amendment. See fresh-marker-shell-sequence.test.js.

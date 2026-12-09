@@ -53,7 +53,7 @@ test('amendment 2: a hook that cannot load its module exits 0 silently', () => {
 });
 
 // The closed-stdout pipe and descriptor tests were replaced (spec rev 10, amendment 5) by tests that
-// make only one guard reachable at a time. See session-start-context-rev10.test.js.
+// make only one guard reachable at a time. See session-start-context-guards-cut.test.js.
 
 // --- Amendment 3: code fences ---
 
