@@ -62,8 +62,18 @@ by hand.
 
 - One concern per pull request.
 - Add or update tests under the plugin's `tests/` (or `tests/` at the root for marketplace checks).
+  Name a test file `<area>-<topic>.test.<ext>`: the area is the part of the plugin it covers
+  (`fresh-marker`, `hooks-verify-gate`, `tasks-git`, `prose` for skill text), the topic says what it checks
+  (`tasks-git-lock-race.test.mjs`). No revision or round numbers in file names; when a new file would
+  take an existing name, pick a more specific topic.
 - Update the plugin's `README.md` when behaviour changes.
 - Add the change to the plugin's section in `CHANGELOG.md` when it will ship in a release.
+
+## The `docs/` folder
+
+`docs/plans/` and `docs/specs/` hold dated design records (`YYYY-MM-DD-<topic>.md`): the plan or design
+a change was built from, kept for history. They are not user documentation and may describe behaviour
+that has changed since; each plugin's `README.md` is the reference for how it works today.
 
 ## Release process
 

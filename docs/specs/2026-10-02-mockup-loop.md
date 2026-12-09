@@ -1,6 +1,5 @@
 ---
-status: in-progress
-branch: task/public-release/T9
+status: approved
 ---
 # mockup-loop: pick UI variants by clicking
 

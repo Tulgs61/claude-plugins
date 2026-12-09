@@ -45,7 +45,7 @@ jobs:
 
       - name: Test tasks-ledger approval on native Windows
         if: runner.os == 'Windows'
-        run: node --test plugins/tasks-ledger/tests/hooks-verify-consent-windows-rev13.test.mjs plugins/tasks-ledger/tests/hooks-verify-consent-shells-rev11.test.mjs
+        run: node --test plugins/tasks-ledger/tests/hooks-verify-consent-windows.test.mjs plugins/tasks-ledger/tests/hooks-verify-consent-shells.test.mjs
 
   validate:
     name: validate plugins

@@ -137,4 +137,4 @@ test('amendment 2: a marker with a second hard link at the other candidate path 
 });
 
 // The amendment 4 tests (alias copy failure) are replaced by the single-copy test of amendment 6 in
-// fresh-marker-single-copy-rev10.test.js: there is no alias copy any more.
+// fresh-marker-single-copy.test.js: there is no alias copy any more.

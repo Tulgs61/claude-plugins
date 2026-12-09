@@ -1,7 +1,7 @@
 // Tests for the rev 10 group A amendments of verify-gate.js: per-project state, SubagentStop, process
 // groups, atomic state writes, session id types, the loose-permissions warning and empty stdout,
 // plus the group A test list of amendment 13. The hook is spawned with JSON on stdin.
-// The timeout of amendment 3 is tested in hooks-verify-gate-timeout-rev10.test.mjs.
+// The timeout of amendment 3 is tested in hooks-verify-gate-timeout.test.mjs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
