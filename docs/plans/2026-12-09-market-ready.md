@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 branch: feature/market-ready
 ---
 # Plan: consistent names and a market-ready repository
@@ -229,6 +229,10 @@ renames.
 
 **Proof:** CI is green on the pull request with the new Windows steps, and the README sentence matches
 `ci.yml`.
+
+**Result of the trial** (2026-12-09, `windows-latest`, Node 22 and 24): `topics-list` and the root tests pass
+and stay in the Windows job beside `mockup-loop`. `session-handover` (1 failing test) and `tasks-ledger`
+(18 failing tests) are left out; issue #47 lists the tests.
 
 ---
 
