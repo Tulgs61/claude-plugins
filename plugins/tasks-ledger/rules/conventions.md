@@ -1,6 +1,6 @@
 # tasks-ledger conventions
 
-The rules the `tasks`, `tasks-plan` and `dispatch` skills, the two agents and the two hooks of this
+The rules the `tasks-run`, `tasks-plan` and `dispatch` skills, the two agents and the two hooks of this
 plugin follow. A project's own documented rules (CLAUDE.md, CONTRIBUTING, …) win where they say
 otherwise.
 
@@ -25,7 +25,7 @@ prompt has no `PROOF` or no `BUDGET` section is blocked.
 ## Writer ≠ reviewer
 
 - The agent that wrote a change never certifies it. `verified` comes only from an independent
-  `reviewer` agent (and, in a `/tasks` run, from the workflow re-running `.claude/verify.cmd`).
+  `reviewer` agent (and, in a `/tasks-run` run, from the workflow re-running `.claude/verify.cmd`).
 - A task-implementer reports files changed, proof output, commit hash and what is unverified; it
   never edits the ledger or marks its own task done.
 - The reviewer is read-only and answers with a JSON verdict (`verified`, `rejected`,
@@ -35,12 +35,12 @@ prompt has no `PROOF` or no `BUDGET` section is blocked.
 - Both agents default to `model: opus` in their frontmatter. Use a model for the reviewer that is
   at least as strong as the writer's.
 
-## Delegating a list of tasks (`/tasks`)
+## Delegating a list of tasks (`/tasks-run`)
 
-- A list of more than one separable task goes through `/tasks`: it writes the ledger, shows the
+- A list of more than one separable task goes through `/tasks-run`: it writes the ledger, shows the
   rounds, and on the user's go runs the `tasks-engine` workflow (task-implementers in their own
   worktrees, a reviewer per task; each task starts as soon as its prerequisites are merged). New
-  tasks join a running run with `/tasks add`. If only planning or estimating was asked, stop after
+  tasks join a running run with `/tasks-run add`. If only planning or estimating was asked, stop after
   the ledger (`tasks-plan`).
 - **Partition by file, not by symptom.** Tasks that share files run sequentially (a `dependsOn`
   edge between them).
@@ -63,7 +63,7 @@ The date in a file name is the day the file was written and never changes.
 
 | What | Where | Git |
 |---|---|---|
-| Task ledger (one per `/tasks` run) | `.claude/runs/YYYY-MM-DD-<topic>.json` (schema: `schemas/tasks.schema.json`) | ignored |
+| Task ledger (one per `/tasks-run` run) | `.claude/runs/YYYY-MM-DD-<topic>.json` (schema: `schemas/tasks.schema.json`) | ignored |
 | Tasks added to a running run | `.claude/runs/YYYY-MM-DD-<topic>.inbox.jsonl` (one task object per line) | ignored |
 | Run lock (which run owns the ledger) | `.claude/runs/YYYY-MM-DD-<topic>.lock` | ignored |
 | Task worktrees | `.claude/worktrees/<topic>-<Tn>/` | ignored |
@@ -92,7 +92,7 @@ documented git rules name for feature work; if they name none, the repository's 
 A repository opts in to verification by committing `.claude/verify.cmd`. Its content is one bash
 command, usually a single line, that runs the repository's fast and safe checks (unit tests, lint, type
 check; never a suite that reaches real databases or services) and exits 0 when they pass, for example
-`npm test --silent && npm run lint`. The Stop hook is opt-in per project; a `/tasks` run requires
+`npm test --silent && npm run lint`. The Stop hook is opt-in per project; a `/tasks-run` run requires
 the file (committed, so every worktree has it).
 
 - The `verify-gate` hook marks a session dirty after Edit/Write/MultiEdit/NotebookEdit and, when the

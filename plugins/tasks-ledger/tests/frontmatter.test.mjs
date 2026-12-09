@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const GUARD = fileURLToPath(new URL('../hooks/dispatch-guard.js', import.meta.url));
@@ -14,7 +14,7 @@ const FILES = {
   reviewer: '../agents/reviewer.md',
   'task-implementer': '../agents/task-implementer.md',
   dispatch: '../skills/dispatch/SKILL.md',
-  tasks: '../skills/tasks/SKILL.md',
+  'tasks-run': '../skills/tasks-run/SKILL.md',
   'tasks-plan': '../skills/tasks-plan/SKILL.md',
 };
 
@@ -23,7 +23,7 @@ const FIXED = {
   reviewer: { model: 'opus', maxTurns: '40', tools: 'Read, Grep, Glob, Bash' },
   'task-implementer': { model: 'opus', maxTurns: '120' },
   dispatch: {},
-  tasks: {},
+  'tasks-run': {},
   'tasks-plan': { context: 'fork' },
 };
 
@@ -63,6 +63,11 @@ for (const name of Object.keys(FILES)) {
     for (const [key, value] of Object.entries(FIXED[name])) assert.equal(fm[key], value, `${name} ${key}`);
   });
 }
+
+test('the run skill is tasks-run and the old tasks skill is gone', () => {
+  assert.ok(!existsSync(new URL('../skills/tasks/', import.meta.url)), 'no skills/tasks/ directory');
+  assert.equal(frontMatter(text('tasks-run')).name, 'tasks-run');
+});
 
 test('reviewer has no memory field', () => {
   assert.ok(!('memory' in frontMatter(text('reviewer'))));

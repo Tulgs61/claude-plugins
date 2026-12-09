@@ -9,7 +9,7 @@ import path from 'node:path';
 import { SCRIPT, markerBlock, sandbox, task } from './helpers/git-sandbox.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const TASKS = read('../skills/tasks/SKILL.md');
+const TASKS = read('../skills/tasks-run/SKILL.md');
 const PLAN = read('../skills/tasks-plan/SKILL.md');
 const DISPATCH = read('../skills/dispatch/SKILL.md');
 const CONVENTIONS = read('../rules/conventions.md');

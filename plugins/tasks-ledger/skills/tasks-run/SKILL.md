@@ -1,10 +1,10 @@
 ---
-name: tasks
+name: tasks-run
 description: Run a list of separable code changes as a tasks-ledger run - plan the ledger, show the rounds, and on the user's go start the tasks-engine workflow (an implementer per task in its own worktree, an independent reviewer, local merges, draft PRs only when asked). Also manages runs - "add <task>" joins a live run, "resume" continues a stopped one, "retry <Tn>" re-queues a blocked task, "status" shows progress, "cleanup" removes the worktrees and branches of a run whose work has landed.
 argument-hint: "<task list> [open PRs] | add <task> | resume | retry <Tn> | status | cleanup"
 ---
 
-# tasks
+# tasks-run
 
 Input: $ARGUMENTS
 
@@ -16,7 +16,7 @@ These hold in every mode below.
   deploy, never push the integration branch, never push to or merge into a permanent branch such
   as `main` or `develop`. Task branches are pushed and draft PRs opened only by the workflow, and
   only when the ledger has `prs: true`.
-- **The user decides.** No workflow start without the user's go; an explicit `/tasks` invocation
+- **The user decides.** No workflow start without the user's go; an explicit `/tasks-run` invocation
   for `resume` or `retry` counts as that go. Nothing is removed before the user agrees to the exact
   list. `takeover` is passed only after the user confirms the run holding the lock is dead, and its
   value is always the run id shown to the user, never `true`.
@@ -181,7 +181,7 @@ before the task blocks, so a task blocked by its review already failed three rev
 
 Read the ledger and show, per task, its id, title, status, branch and PR, then the run's
 `runStatus`, `stopReason`, and whether a lock makes the run live. List every task with
-`needsAcceptance` true as needing acceptance, with the hint `/tasks retry <Tn>` once the user has one.
+`needsAcceptance` true as needing acceptance, with the hint `/tasks-run retry <Tn>` once the user has one.
 Change nothing.
 
 ## Starting the engine
@@ -220,26 +220,26 @@ plugin directory, start it by its name `tasks-ledger:tasks-engine` instead. Its 
 When the workflow returns, read the ledger once more and tell the user:
 
 - **Stopped because**: the result's `stopped`, or that the run completed.
-- **Next step**: for example `/tasks retry <Tn>` after fixing what blocked a task, `/tasks resume`
+- **Next step**: for example `/tasks-run retry <Tn>` after fixing what blocked a task, `/tasks-run resume`
   for waiting tasks, reviewing the draft PRs, or taking over the integration branch
   `task/<topic>/integration` (from the result's `integration` worktree) into the project's own flow.
 - **Per task**: id, status, branch and PR (or "none").
 - **Needs acceptance**: every task with `needsAcceptance` true, marked as needing an acceptance
-  before `/tasks retry <Tn>` can run it.
-- **Cleanup**: when the result's `cleanup` is set (a finished run), pass on its hint: `/tasks cleanup`
+  before `/tasks-run retry <Tn>` can run it.
+- **Cleanup**: when the result's `cleanup` is set (a finished run), pass on its hint: `/tasks-run cleanup`
   once the PRs merge, or once the integration branch is merged. When it is `null`, say nothing about
   cleanup.
 
 ## Cleanup
 
-`/tasks cleanup` removes what a run left behind once its work has landed (its PRs merged, or the
+`/tasks-run cleanup` removes what a run left behind once its work has landed (its PRs merged, or the
 integration branch merged into the base branch). The helper decides what is safe to remove; you show
 its answer and ask.
 
 0. **Check the lock.** The helper takes the ledger's `.lock` for the whole call and refuses while a
    run holds it (`locked: true`). Then remove nothing: show its error, which names the lock's run id
    and age, and stop. A lock left by a crashed run blocks cleanup for up to six hours; the way out is
-   `/tasks resume` once the user confirms that run is dead (see "Live lock"), and the end of that
+   `/tasks-run resume` once the user confirms that run is dead (see "Live lock"), and the end of that
    run. Cleanup never takes over a lock.
 1. **Collect.** Run `node "<helper>" cleanup "<ledger>" dry-run`. It changes nothing and answers
    with `removable` items (`branch`, `worktree`) and `kept` items with a `reason`. Its items are the

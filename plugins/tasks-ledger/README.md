@@ -2,7 +2,7 @@
 
 A Claude Code plugin that turns a list of tasks into a delegated, reviewed run:
 
-1. `/tasks-ledger:tasks` plans a JSON **task ledger** (acceptance, proof, file ownership, dependencies, budget).
+1. `/tasks-ledger:tasks-run` plans a JSON **task ledger** (acceptance, proof, file ownership, dependencies, budget).
 2. On your go it starts the **`tasks-engine` workflow**: one `task-implementer` per task in its own git
    worktree, `.claude/verify.cmd` re-run per task, an independent `reviewer` per task, dependency-ordered
    local merges into an integration branch, and — only if you asked — one draft PR per task.
@@ -16,12 +16,12 @@ the `.claude/verify.cmd` opt-in) are in [`rules/conventions.md`](rules/conventio
 
 - Claude Code with plugin support, `node` on `PATH` (hooks and the helper are Node scripts using only
   built-ins), and `git`. For PRs: an authenticated `gh` (GitHub) or `glab` (GitLab).
-- **Dynamic workflows** for `/tasks`: available on paid plans and with API access; on Pro, turn on
+- **Dynamic workflows** for `/tasks-run`: available on paid plans and with API access; on Pro, turn on
   *Dynamic workflows* in `/config`. They must not be disabled (`disableWorkflows` setting or
   `CLAUDE_CODE_DISABLE_WORKFLOWS=1`). Planning (`tasks-plan`), `dispatch` and the hooks work without them.
 - No extra install step for the workflow: Claude Code loads workflow scripts from a plugin's `workflows/`
   directory, so [`workflows/tasks-engine.js`](workflows/tasks-engine.js) ships with the plugin and is
-  available as `/tasks-ledger:tasks-engine`. The `tasks` skill starts it with the absolute plugin path; if
+  available as `/tasks-ledger:tasks-engine`. The `tasks-run` skill starts it with the absolute plugin path; if
   your session may not read files outside the project, allow the plugin directory (`/add-dir` or a Read
   allow rule) or let Claude run the workflow by name.
 - A committed `.claude/verify.cmd` in the target repo (the workflow refuses to start without it), and
@@ -97,7 +97,7 @@ refuses a non-empty path): delete the folder first.
 
 A run leaves its task worktrees under `.claude/worktrees/`, the local `task/<topic>/<Tn>` and
 `task/<topic>/<Tn>-base` branches, and the integration branch. Once the work has landed,
-`/tasks cleanup` removes them through the helper's `cleanup` command. It shows a dry run first and
+`/tasks-run cleanup` removes them through the helper's `cleanup` command. It shows a dry run first and
 removes nothing until you agree.
 
 - A task branch is removed only when its merge is confirmed. Either its tip is contained in the base
@@ -114,14 +114,14 @@ removes nothing until you agree.
 - Cleanup holds the run lock while it works and is refused while a run is live. It never writes the
   ledger and never touches remote branches or PRs.
 
-A finished run reminds you to run `/tasks cleanup` once its work has landed: after its PRs merge, or
+A finished run reminds you to run `/tasks-run cleanup` once its work has landed: after its PRs merge, or
 after you merge the integration branch.
 
 ## Skills
 
 | Skill | What it does |
 |---|---|
-| `/tasks-ledger:tasks <task list> [open PRs]` | Plans the ledger via `tasks-plan`, shows the rounds, asks once, runs the workflow, reports per task. Also `add <task>` (joins a running run through the ledger's `.inbox.jsonl`), `resume`, `retry <Tn>`, `status`, `cleanup`. |
+| `/tasks-ledger:tasks-run <task list> [open PRs]` | Plans the ledger via `tasks-plan`, shows the rounds, asks once, runs the workflow, reports per task. Also `add <task>` (joins a running run through the ledger's `.inbox.jsonl`), `resume`, `retry <Tn>`, `status`, `cleanup`. |
 | `/tasks-ledger:tasks-plan [goal or spec]` | Writes or refreshes `.claude/runs/YYYY-MM-DD-<topic>.json` (schema: [`schemas/tasks.schema.json`](schemas/tasks.schema.json)) and stops. Partitions by file, serialises overlapping file globs with `dependsOn`, picks the base branch from the project's documented git rules or else the repo's default branch. Runs in a forked context. |
 | `/tasks-ledger:dispatch [task id or task]` | Renders the six-part dispatch contract (outcome, proof, constraints, deliverable, budget, escalation) for one task, as an Agent call, a `claude --bg` command or a `/goal`. Refuses without proof and budget. |
 
@@ -154,13 +154,13 @@ name such as `reviewer` reaches a project (`.claude/agents/`) or user (`~/.claud
 name and never this plugin's own agent. That is why the defaults are plugin-scoped. Pass a bare name such
 as `task-implementer` to use your own project or user agent of that name, or another plugin's scoped name
 such as `my-plugin:reviewer`.
-Ask for it when starting the run (for example "run the tasks with my own `reviewer` agent") and the `tasks`
+Ask for it when starting the run (for example "run the tasks with my own `reviewer` agent") and the `tasks-run`
 skill passes it in the Workflow args. A name may contain only letters, digits, `_`, `-` and `:`; any other
 value stops the workflow before an agent starts. Whatever agent you pick still gets the contract the
 workflow writes (worktree, proof, files scope, budget) and must respect it.
 
-The `tasks` skill records the overrides in the ledger's `agents` object before the run starts, so a
-`/tasks-ledger:tasks resume` in a new session uses them again. Workflow args still take precedence.
+The `tasks-run` skill records the overrides in the ledger's `agents` object before the run starts, so a
+`/tasks-ledger:tasks-run resume` in a new session uses them again. Workflow args still take precedence.
 
 ## Hooks
 
@@ -186,7 +186,7 @@ clear and count each other's state. The state is kept per session and project, i
 skills/                      tasks, tasks-plan, dispatch
 agents/                      task-implementer, reviewer
 hooks/                       hooks.json, dispatch-guard.js, verify-gate.js
-workflows/tasks-engine.js    the workflow /tasks runs
+workflows/tasks-engine.js    the workflow /tasks-run runs
 scripts/tasks-git.js         every ledger and git side effect of the workflow (one JSON line per call)
 scripts/ops-detach.js        runs verify and merge detached, waits for them in 9-minute slices
 scripts/verify-consent.js    approve, list and revoke verify.cmd approvals

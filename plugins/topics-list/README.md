@@ -15,7 +15,7 @@ from a handover.
 - [ ] tasks-ledger: scoped prune #33
   - [x] opPrepare removes only its own worktrees
   - [ ] createCombinedBase
-- [ ] /tasks name collision
+- [ ] /tasks-run rename
 - [x] release 0.6.0 #32
 ```
 

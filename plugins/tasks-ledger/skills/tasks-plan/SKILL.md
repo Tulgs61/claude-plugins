@@ -1,6 +1,6 @@
 ---
 name: tasks-plan
-description: Plan a list of tasks into a tasks-ledger JSON file under .claude/runs/ without running anything. Splits the work by file ownership, links overlapping work with `dependsOn`, and gives every task an acceptance, a proof and a budget. Use when the user only wants a plan or estimate for several changes, or when the tasks skill needs a ledger written or refreshed.
+description: Plan a list of tasks into a tasks-ledger JSON file under .claude/runs/ without running anything. Splits the work by file ownership, links overlapping work with `dependsOn`, and gives every task an acceptance, a proof and a budget. Use when the user only wants a plan or estimate for several changes, or when the tasks-run skill needs a ledger written or refreshed.
 argument-hint: "[goal, task list or spec path] [open PRs]"
 context: fork
 ---
@@ -56,7 +56,7 @@ the repository except the ledger file.
   conditions still apply.
 - **Existing ledger** (the input names one, or one for the same topic exists): first check for a
   `<same name>.lock` next to it. If that lock's `at` is less than six hours old, a run owns the
-  ledger: do not write it; tell the caller to use `/tasks add` instead. Otherwise you may add tasks
+  ledger: do not write it; tell the caller to use `/tasks-run add` instead. Otherwise you may add tasks
   and rework tasks whose `status` is `todo` or `blocked`. Every other task (`in_progress`, `done`,
   `verified`, `merged`) stays exactly as it is, including its branch, worktree, evidence and PR.
   New ids continue after the highest existing one.
@@ -149,6 +149,6 @@ Then reply briefly:
   so on; a task without an acceptance is in no round;
 - how many tasks run at once: the smaller of `maxParallel` (3 when absent) and the widest round;
 - every task that still needs an acceptance (no non-empty `acceptance`), named as needing one and
-  not ready, with the hint `/tasks retry <Tn>` once the user has one;
+  not ready, with the hint `/tasks-run retry <Tn>` once the user has one;
 - a warning, if `.claude/verify.cmd` is not committed, that a run cannot start until it is;
 - any assumption you made about base branch, proofs or file ownership.

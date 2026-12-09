@@ -7,7 +7,7 @@ repository.
 | Plugin | What it does |
 |---|---|
 | [`session-handover`](plugins/session-handover/README.md) | Session continuity. `/handover` writes one `HANDOVER.md` per repository (merged in place, with branch, SHA, PR and CI state), `/pickup` continues from it after a drift check, and `/fresh <next prompt>` clears the context and carries the next prompt across `/clear`. With a `TOPICS.md` topics list, `/handover` links it with the state of its issues and PRs and offers topics without an issue as follow-ups, and `/pickup` reports which of those states changed. A SessionStart hook re-injects the handover after `/fresh` and asks Claude to re-read the active plan and task ledger after compaction or resume. |
-| [`tasks-ledger`](plugins/tasks-ledger/README.md) | Runs a list of tasks as a delegated, reviewed workflow. `/tasks` plans a JSON task ledger (acceptance, proof, file ownership, dependencies, budget), then the `tasks-engine` workflow starts one implementer per task in its own git worktree, an independent reviewer per task, dependency-ordered local merges and, only if you asked, one draft PR per task. Two hooks block implementer dispatches without proof and budget and send Claude back to work when the project's verify command fails at the end of a turn. |
+| [`tasks-ledger`](plugins/tasks-ledger/README.md) | Runs a list of tasks as a delegated, reviewed workflow. `/tasks-run` plans a JSON task ledger (acceptance, proof, file ownership, dependencies, budget), then the `tasks-engine` workflow starts one implementer per task in its own git worktree, an independent reviewer per task, dependency-ordered local merges and, only if you asked, one draft PR per task. Two hooks block implementer dispatches without proof and budget and send Claude back to work when the project's verify command fails at the end of a turn. |
 | [`mockup-loop`](plugins/mockup-loop/README.md) | Pick UI variants by clicking. `/mockup-loop:click-loop` renders 2-4 variants side by side in one local page served on `127.0.0.1`, you click the one that fits, Claude builds the next round from your pick and the page reloads itself, until the design fits and is implemented 1:1. A small Node CLI serves the page, records picks and wakes Claude through a background waiter. No hooks. |
 | [`topics-list`](plugins/topics-list/README.md) | A topics list per repository that you and Claude both keep. `TOPICS.md` holds topics, features and steps as a nested checklist; a side panel (`/topics`) folds, ticks, adds and deletes entries, Claude edits it through a tool, issue and PR numbers show their live GitHub or GitLab state, and an entry ticks itself once its PRs are merged. A hooks module (mod); needs Claude Code 2.1.335 or later. |
 
@@ -37,7 +37,7 @@ Then install the plugins you want. The install id is `<plugin>@<marketplace>`:
 ```
 
 The same works from a shell with `claude plugin marketplace add ...` and `claude plugin install ...`.
-Plugin skills are namespaced by the plugin, for example `/session-handover:pickup`, `/tasks-ledger:tasks`
+Plugin skills are namespaced by the plugin, for example `/session-handover:pickup`, `/tasks-ledger:tasks-run`
 or `/mockup-loop:click-loop`.
 
 ## Updating
@@ -116,7 +116,7 @@ organisation.
   built-ins. Nothing is installed from npm.
 - `git`. Optionally an authenticated `gh` (GitHub) or `glab` (GitLab) for PR and CI state and, in
   `tasks-ledger`, for draft PRs.
-- For `/tasks` in `tasks-ledger`: **dynamic workflows**. They are available on paid plans and with API
+- For `/tasks-run` in `tasks-ledger`: **dynamic workflows**. They are available on paid plans and with API
   access; on Pro, turn on *Dynamic workflows* in `/config`. They must not be disabled (`disableWorkflows`
   setting or `CLAUDE_CODE_DISABLE_WORKFLOWS=1`). There is no separate install step for the workflow:
   Claude Code loads workflow scripts from a plugin's `workflows/` directory, so `tasks-engine` ships with

@@ -8,7 +8,7 @@
   "properties": {
     "agents": {
       "type": "object",
-      "description": "Run-level agent overrides; written by the tasks skill, read by the engine, kept unchanged by the helper.",
+      "description": "Run-level agent overrides; written by the tasks-run skill, read by the engine, kept unchanged by the helper.",
       "additionalProperties": false,
       "properties": {
         "implementer": { "type": "string", "pattern": "^[A-Za-z0-9:_-]{1,64}$" },

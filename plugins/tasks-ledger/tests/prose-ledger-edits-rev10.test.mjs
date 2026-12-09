@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const TASKS = read('../skills/tasks/SKILL.md');
+const TASKS = read('../skills/tasks-run/SKILL.md');
 const PLAN = read('../skills/tasks-plan/SKILL.md');
 const schema = JSON.parse(read('../schemas/tasks.schema.json'));
 
@@ -80,7 +80,7 @@ test('rev10-15: retrying a needsAcceptance task settles proof and budget with th
 });
 
 // 16. Old `dispatch` topics.
-test('rev10-16: the tasks skill refuses to start, resume or retry on a dispatch topic and says how to rename', () => {
+test('rev10-16: the tasks-run skill refuses to start, resume or retry on a dispatch topic and says how to rename', () => {
   const refuse = flat(section(TASKS, 'Dispatch topics'));
   assert.match(refuse, /ledger's `topic`\. If it is `dispatch` or starts with `dispatch-`, refuse/);
   assert.match(refuse, /start, resume and retry nothing/);
@@ -104,7 +104,7 @@ test('rev10-16: the tasks skill refuses to start, resume or retry on a dispatch 
 });
 
 // 17. Engine start uses the named takeover.
-test('rev10-17: every takeover the tasks skill passes is the confirmed run id, never true', () => {
+test('rev10-17: every takeover the tasks-run skill passes is the confirmed run id, never true', () => {
   const sentences = flat(TASKS).split(/(?<=[.;])\s+/);
   const passing = sentences.filter(s => /`takeover`|`"takeover":/.test(s) && !/no `takeover`/.test(s));
   assert.ok(passing.length >= 5, 'takeover named in the lock, resume, retry and start sections');
