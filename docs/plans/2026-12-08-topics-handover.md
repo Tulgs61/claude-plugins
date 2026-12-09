@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 issue: "#39"
 branch: feature/topics-handover
 pr: "#40"
