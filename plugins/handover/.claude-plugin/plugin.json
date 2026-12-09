@@ -1,12 +1,20 @@
 {
   "name": "handover",
-  "version": "0.1.2",
-  "description": "Session continuity for Claude Code: /handover writes one HANDOVER.md per repo, /pickup continues from it with a drift check, /fresh clears context and carries the next prompt across /clear. A SessionStart hook re-injects the handover after /fresh and reminds Claude to re-read the active plan and task ledger after compaction or resume.",
+  "version": "0.2.0",
+  "description": "Session continuity for Claude Code: /handover writes one HANDOVER.md per repo and links the repo's TOPICS.md topics list with the state of its issues and PRs, /pickup continues from it with a drift check, /fresh clears context and carries the next prompt across /clear. A SessionStart hook re-injects the handover after /fresh and reminds Claude to re-read the active plan and task ledger after compaction or resume.",
   "author": {
     "name": "Tulgs61"
   },
   "license": "MIT",
   "homepage": "https://github.com/Tulgs61/claude-plugins",
   "repository": "https://github.com/Tulgs61/claude-plugins",
-  "keywords": ["handover", "session", "context", "compaction", "continuity"]
+  "keywords": ["handover", "session", "context", "compaction", "continuity"],
+  "userConfig": {
+    "forgeHosts": {
+      "type": "string",
+      "title": "Extra forge hosts",
+      "description": "Self-hosted GitHub Enterprise or GitLab hosts whose issue and PR state the handover skills may fetch with gh or glab, separated by spaces or commas (for example gitlab.example.com). The host name must contain github or gitlab. github.com and gitlab.com are always allowed.",
+      "default": ""
+    }
+  }
 }

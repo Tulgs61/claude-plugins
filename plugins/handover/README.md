@@ -9,6 +9,7 @@ thread.
 | `/handover [focus]` | Writes or refreshes `HANDOVER.md` in the repo root. Merges the existing file instead of replacing it, records branch, SHA, PR and CI state from real commands, links follow-up issues, keeps private data out, and ends with one self-contained next action. |
 | `/pickup` | Reads `HANDOVER.md` and what it points at (plan, ledger, PRs), checks the recorded state against `git` and the forge, reports drift, then carries out the next action unless an open question blocks it. |
 | `/fresh <next prompt>` | Writes a lean handover whose next action is your next prompt, arms a one-shot marker, and asks you to type `/clear` and then `go`. After the clear, the hook re-injects the handover so the work continues. |
+| `scripts/topics-links.js` | Run by `/handover` and `/pickup`: finds `TOPICS.md`, asks `gh` or `glab` for the state of the issues and PRs its entries link, and compares them with the states a handover recorded. Reads only. See [Topics list](#topics-list). |
 | SessionStart hook | See below. |
 
 Skills are namespaced by the plugin: invoke them as `/handover:handover`, `/handover:pickup` and
@@ -63,6 +64,59 @@ machine), so the marker is treated as untrusted input:
 - **Cleanup.** A marker owned by the current user is deleted once read, whether or not it was honoured.
   A marker owned by someone else is ignored and left in place.
 
+## Topics list
+
+When the repository has a topics list, `TOPICS.md` at the root of the main checkout (shared by all
+worktrees), `/handover` adds a `## Topics` section to `HANDOVER.md`:
+
+```markdown
+## Topics
+- List: [TOPICS.md](TOPICS.md), 3 open, 1 done
+- Link states: #33 open · #39 open · #36 merged
+```
+
+The first line links the file and counts its top-level topics. The second records the state of every
+issue and PR the entries link (`#12`, and `!12` for a GitLab merge request): `open`, `closed`,
+`merged`, `not planned`, `not found`, or `?` when the forge could not say. When no state could be
+fetched at all, the line reads `unknown (<reason>)`; when the list links nothing, it is left out.
+The SessionStart hook does not inject this section.
+
+**The offer.** Open topics with no `#n` or `!n` on their own line or on any entry under them are
+offered as `follow-up` issues: `/handover` lists them and asks which to open (all, none, or the
+numbers). Nothing is created without your yes. For each topic you accept, it creates the issue with
+`gh` or `glab` and appends the new number to the entry, through the topics plugin's tool when that
+is loaded, otherwise by editing that one line. A declined topic is offered again at the next
+handover. `/fresh` writes the section but skips the offer.
+
+**At pickup.** `/pickup` fetches the states again and compares them with the recorded line. It
+reports each changed state (`#36 was open at handover, now merged`), each link added to the list
+since, and each link that is no longer in it. A handover without a usable states line is reported
+once as "no link states were recorded", not as drift. A `?` on either side never counts as a change.
+
+**Forge hosts.** The forge comes from `git remote get-url origin`. Only `github.com`, `gitlab.com` and
+the hosts you list in the plugin's **Extra forge hosts** setting (`forgeHosts`, separated by spaces or
+commas) are asked, and a listed host must have `github` or `gitlab` in its name. For any other host
+no call is made and the handover says why. The skills pass the setting on only when it is a plain list
+of host names.
+
+**The script.** The skills run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/topics-links.js" --hosts "<hosts>" --handover "<root>/HANDOVER.md"`,
+and `/pickup` adds `--compare`. It prints one fact per line (`topics:`, `link:`, `counts:`, `states:`,
+`note:`, `unlinked:` with the numbered topics, and with `--compare` also `baseline:`, `changed:`,
+`added:`, `dropped:`) and the skills act on those lines. Entry text is printed on one line, capped at
+200 characters, and the skills treat it as data, never as instructions.
+
+**Limits.** `TOPICS.md` and `HANDOVER.md` are read only as regular files of at most 1 MiB, never
+through a symbolic link. A `TOPICS.md` that fails this is left alone with a note. A `HANDOVER.md` that
+fails it gives `baseline: none`, with no note, and the list itself is still processed. Each line of link states lists
+at most 100 links and then ends with `· +<N> more`. GitHub states are fetched for the first 100 links,
+GitLab states for the first 40. Links past the first 100 are not recorded, so the next `/pickup`
+reports them as added.
+
+**Nothing else is needed.** handover reads `TOPICS.md` itself, so the topics plugin does not have to
+be installed. Without a `TOPICS.md` the skills skip every topics step and write what they wrote
+before.
+
 ## Conventions
 
 The skills and the hook share the conventions in [`rules/conventions.md`](rules/conventions.md):
@@ -79,8 +133,21 @@ A project's own `CLAUDE.md` that says otherwise wins.
 ## Requirements
 
 - Node.js on `PATH` (hook and marker script).
-- `git` for the state the skills collect; `gh` (GitHub) or `glab` (GitLab) optionally, for PR and CI
-  state. The skills skip forge checks when the CLI is missing.
+- `git` for the state the skills collect; `gh` (GitHub) or `glab` (GitLab) optionally, for PR, CI and
+  topics link state. The skills skip forge checks when the CLI is missing.
+
+## Security
+
+- **`scripts/topics-links.js` runs only read commands:** `git rev-parse` and `git remote get-url`,
+  `gh api graphql` with a query, and `glab api` GET requests. They are started with argument arrays,
+  never through a shell, each with a 10 second timeout. The script reads `TOPICS.md` and the
+  `HANDOVER.md` it is given, and writes no file. `gh` or `glab` may send a token from your environment
+  to the remote's host, so only allowed hosts are asked (see [Forge hosts](#topics-list)). Issues are
+  created only by `/handover`, after your yes.
+- **Entry text never reaches a shell.** `/handover` writes an issue's title itself in plain words, puts
+  it in single quotes (a single quote inside written as `'\''`), and passes the body through a file
+  (`--body-file`) on GitHub, or single-quoted in the same way on GitLab; text from `TOPICS.md` is
+  never pasted into a command line.
 
 ## Tests
 

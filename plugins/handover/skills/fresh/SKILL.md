@@ -27,6 +27,18 @@ or setting the marker. Read and write files by their absolute paths instead.
    - fill `## Threads`, `## Open questions` and `## Traps` concisely without leaving gaps; only the
      opening lines and these sections are injected, and only up to 4000 characters;
    - if a handover already exists, carry over whatever in it still applies;
+   - write the `## Topics` section as the handover skill does, but skip its offer to open topics
+     without an issue as follow-up issues. Get the facts for it with:
+
+     ```bash
+     node "${CLAUDE_PLUGIN_ROOT}/scripts/topics-links.js" --hosts "<hosts>" --handover "<root>/HANDOVER.md"
+     ```
+
+     Extra forge hosts setting: ${user_config.forgeHosts}
+
+     Put that value into `--hosts` only when it consists of letters, digits, dots, hyphens, spaces
+     and commas and no entry starts with a hyphen; an empty setting means `--hosts ""`. Otherwise,
+     or when the script exits with a usage error (exit code 2), use `--hosts ""` and tell the user;
    - base the recorded state on commands you run, and leave out forge checks when neither `gh` nor
      `glab` is installed;
    - keep secrets and customer data out, and leave the file uncommitted.
