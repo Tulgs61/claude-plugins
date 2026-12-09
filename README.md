@@ -272,10 +272,11 @@ How to propose changes and cut a release is described in [CONTRIBUTING.md](CONTR
 
 Each plugin's current version is in the marketplace manifest and its changelog section.
 
-CI runs `node scripts/verify.mjs` on Linux and macOS with Node 22 and 24. On Windows the leak, JSON
-and syntax checks cover every file, but of the tests only the `mockup-loop` suite and the two
+CI runs `node scripts/verify.mjs` on Linux and macOS with Node 22 and 24. On Windows the JSON and
+syntax checks cover every file, but of the tests only the `mockup-loop` suite and the two
 `tasks-ledger` tests of approving a check on native Windows run; the `session-handover` and
-`tasks-ledger` test suites are POSIX-only.
+`tasks-ledger` test suites are POSIX-only. CI has no leak pattern file, so the leak scan is skipped on
+every runner.
 
 ## License
 
