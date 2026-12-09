@@ -163,7 +163,7 @@ fs.openSync = function (file) {
 };
 `;
 
-// A lock that is read but cannot be parsed keeps the behaviour that tasks-git-lock-rev7.test.mjs pins
+// A lock that is read but cannot be parsed keeps the behaviour that tasks-git-lock-finish-run-id.test.mjs pins
 // ("finish with a run id leaves an unreadable lock in place"); amendment 36 is applied to locks
 // that cannot be read.
 test('amendment 36: finish with a run id over an own lock whose open is denied fails before any write', t => {
