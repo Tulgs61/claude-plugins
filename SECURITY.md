@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest released version of each plugin (`handover`, `tasks-ledger`, `mockup-loop`) receives
+Only the latest released version of each plugin (`session-handover`, `tasks-ledger`, `mockup-loop`) receives
 security fixes. The current versions are listed in [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)
 and in [`CHANGELOG.md`](CHANGELOG.md). Update to the latest version before you report a problem.
 

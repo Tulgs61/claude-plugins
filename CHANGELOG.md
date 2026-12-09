@@ -7,7 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A release of plugin `<name>` at
 version `<version>` is tagged `<name>--v<version>`.
 
-## handover
+## session-handover
+
+### [0.3.0] - 2026-12-09
+
+#### Changed
+
+- The plugin is renamed from `handover` to `session-handover`; install it as
+  `session-handover@tulgs61-plugins`. The skills keep their names and are invoked as
+  `/session-handover:handover`, `/session-handover:pickup` and `/session-handover:fresh`; the hook's
+  `/pickup` hint names the new prefix. The marketplace lists the old name under `renames`, so updating
+  it moves the enabled state and the `forgeHosts` setting to the new id. `HANDOVER.md`, `TOPICS.md` and
+  the `/fresh` marker are read and written as before.
 
 ### [0.2.0] - 2026-12-09
 
@@ -432,7 +443,19 @@ version `<version>` is tagged `<name>--v<version>`.
   served files confined to the loop directory, and automatic exit after 30 idle minutes or 4 hours.
 - No hooks: nothing runs unless the skill is invoked.
 
-## topics
+## topics-list
+
+### [0.2.0] - 2026-12-09
+
+#### Changed
+
+- The plugin is renamed from `topics` to `topics-list`; install it as `topics-list@tulgs61-plugins`.
+  The `/topics` command, the panel and `TOPICS.md` keep their names; the fallback skill is
+  `/topics-list:show`. The marketplace lists the old name under `renames`, so updating it moves the
+  enabled state and the `forgeHosts` setting to the new id.
+- Claude Code derives the tool's name from the plugin id, so the tool is now `mcp__topics-list__topics`
+  (was `mcp__topics__topics`); a permission rule written for the old name no longer matches. The
+  panel's saved view is kept under the new id as well, so it forgets once which entries were unfolded.
 
 ### [0.1.0] - 2026-12-08
 

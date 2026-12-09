@@ -1,4 +1,4 @@
-# handover
+# session-handover
 
 Session continuity for Claude Code. One `HANDOVER.md` per repository, written at the end of a session and
 picked up at the start of the next one, plus a way to clear the context mid-task without losing the
@@ -12,8 +12,8 @@ thread.
 | `scripts/topics-links.js` | Run by `/handover` and `/pickup`: finds `TOPICS.md`, asks `gh` or `glab` for the state of the issues and PRs its entries link, and compares them with the states a handover recorded. Reads only. See [Topics list](#topics-list). |
 | SessionStart hook | See below. |
 
-Skills are namespaced by the plugin: invoke them as `/handover:handover`, `/handover:pickup` and
-`/handover:fresh`. Short names such as `/pickup` may also resolve when no other skill or command
+Skills are namespaced by the plugin: invoke them as `/session-handover:handover`, `/session-handover:pickup`
+and `/session-handover:fresh`. Short names such as `/pickup` may also resolve when no other skill or command
 claims the name, but that is not guaranteed; the table above uses them for brevity. Claude also
 invokes the skills on phrases such as "wrap up", "continue where we left off" or "clear the context
 and then ...".
@@ -84,7 +84,7 @@ The SessionStart hook does not inject this section.
 **The offer.** Open topics with no `#n` or `!n` on their own line or on any entry under them are
 offered as `follow-up` issues: `/handover` lists them and asks which to open (all, none, or the
 numbers). Nothing is created without your yes. For each topic you accept, it creates the issue with
-`gh` or `glab` and appends the new number to the entry, through the topics plugin's tool when that
+`gh` or `glab` and appends the new number to the entry, through the topics-list plugin's tool when that
 is loaded, otherwise by editing that one line. A declined topic is offered again at the next
 handover. `/fresh` writes the section but skips the offer.
 
@@ -113,7 +113,7 @@ at most 100 links and then ends with `· +<N> more`. GitHub states are fetched f
 GitLab states for the first 40. Links past the first 100 are not recorded, so the next `/pickup`
 reports them as added.
 
-**Nothing else is needed.** handover reads `TOPICS.md` itself, so the topics plugin does not have to
+**Nothing else is needed.** session-handover reads `TOPICS.md` itself, so the topics-list plugin does not have to
 be installed. Without a `TOPICS.md` the skills skip every topics step and write what they wrote
 before.
 
@@ -152,7 +152,7 @@ A project's own `CLAUDE.md` that says otherwise wins.
 ## Tests
 
 ```bash
-node --test "plugins/handover/tests/**/*.test.*"
+node --test "plugins/session-handover/tests/**/*.test.*"
 ```
 
 The tests use temporary directories and give the spawned hook an isolated `HOME` and `TMPDIR`, so real

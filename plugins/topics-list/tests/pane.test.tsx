@@ -4,7 +4,7 @@ const FILE = '/repo/TOPICS.md'
 const START = '# Topics\n\n- [ ] alpha #3\n  - [ ] child one\n- [x] done topic\n'
 
 const PANE = {
-  plugin: 'topics',
+  plugin: 'topics-list',
   component: 'Pane',
   requestId: 'topics',
   props: {
@@ -41,7 +41,7 @@ function engine(on: any, disk: Disk) {
   on('store.delete', (_: unknown, e: { key: string }) => (store.delete(e.key), { value: undefined }))
   on('clock.every', () => ({ value: {} }))
   on('command.register', () => ({ value: { command: 'topics' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__topics__topics' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__topics-list__topics' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('process.run', (_: unknown, e: { argv: string[] }) => {
@@ -126,11 +126,11 @@ test('the tool refuses a stale path and answers with the current list', async ($
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
 
-  const stale = await $.tool.call({ tool: 'mcp__topics__topics', op: 'check', target: '1', expect: 'gamma' } as never)
+  const stale = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'check', target: '1', expect: 'gamma' } as never)
   expect(JSON.stringify(stale)).toContain('the list changed')
   expect(disk.writes).toBe(0)
 
-  const ok = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'gamma', parent: '1', expect: 'alpha #3' } as never)
+  const ok = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'add', text: 'gamma', parent: '1', expect: 'alpha #3' } as never)
   expect(JSON.stringify(ok)).toContain('added')
   expect(disk.text).toContain('  - [ ] gamma')
 })
@@ -188,7 +188,7 @@ test('a merged PR ticks its entry once, and a reopened entry stays open', async 
   expect(disk.text).toContain('- [x] alpha #3')
   expect(toasts.join(' ')).toContain('alpha #3')
 
-  await $.tool.call({ tool: 'mcp__topics__topics', op: 'uncheck', target: '1', expect: 'alpha #3' } as never)
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'uncheck', target: '1', expect: 'alpha #3' } as never)
   await $.command.run({ command: 'topics', args: 'refresh' } as never)
   expect(disk.text).toContain('- [ ] alpha #3')
 })
@@ -204,7 +204,7 @@ test("the user's edits reach Claude as a note before the next prompt", async ($,
   raw('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'mcp__topics__topics', op: 'list' } as never)
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'list' } as never)
 
   await $.prompt.submit({ text: 'hello' } as never)
   expect(appended).toHaveLength(0)
@@ -289,7 +289,7 @@ test('undo refuses once the list changed after the removal', async ($, on) => {
   const disk: Disk = { text: START, version: 1, writes: 0 }
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  await $.tool.call({ tool: 'mcp__topics__topics', op: 'remove', target: '1', expect: 'alpha #3' } as never)
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'remove', target: '1', expect: 'alpha #3' } as never)
   await $.command.run({ command: 'topics', args: 'add later work' } as never)
   const r = await $.command.run({ command: 'topics', args: 'undo' } as never)
   expect(String((r as { text?: string }).text)).toContain('undo would discard')
@@ -341,9 +341,9 @@ test('a TOPICS.md that is a symbolic link is never read or written', async ($, o
   ;(on as any)('ui.toast', () => ({ value: undefined }))
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const listed = await $.tool.call({ tool: 'mcp__topics__topics', op: 'list' } as never)
+  const listed = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'list' } as never)
   expect(JSON.stringify(listed)).not.toContain('looks like an entry')
-  const added = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'x' } as never)
+  const added = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'add', text: 'x' } as never)
   expect(JSON.stringify(added)).toContain('symbolic link')
   expect(disk.writes).toBe(0)
   expect(disk.reads ?? 0).toBe(0)
@@ -357,7 +357,7 @@ test('a dangling TOPICS.md link is refused, not created through', async ($, on) 
   ;(on as any)('ui.toast', () => ({ value: undefined }))
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const added = await $.tool.call({ tool: 'mcp__topics__topics', op: 'add', text: 'x' } as never)
+  const added = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'add', text: 'x' } as never)
   expect(JSON.stringify(added)).toContain('symbolic link')
   await $.command.run({ command: 'topics', args: 'add y' } as never)
   expect(disk.writes).toBe(0)
@@ -368,7 +368,7 @@ test('a TOPICS.md that resolves outside the repository is refused', async ($, on
   ;(on as any)('ui.toast', () => ({ value: undefined }))
   engine(on, disk)
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const r = await $.tool.call({ tool: 'mcp__topics__topics', op: 'check', target: '1' } as never)
+  const r = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'check', target: '1' } as never)
   expect(JSON.stringify(r)).toContain('outside the repository root')
   expect(disk.writes).toBe(0)
   expect(disk.reads ?? 0).toBe(0)

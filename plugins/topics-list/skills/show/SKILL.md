@@ -5,9 +5,9 @@ description: Show or update the repository's topics list (TOPICS.md) in the chat
 
 # Topics list without the panel
 
-The topics plugin keeps one list per repository in `TOPICS.md` at the root of the main checkout,
+The topics-list plugin keeps one list per repository in `TOPICS.md` at the root of the main checkout,
 shared by all worktrees. Where its panel and tool load, use those instead: `/topics` and the
-`mcp__topics__topics` tool. This skill is the fallback where they do not.
+`mcp__topics-list__topics` tool. This skill is the fallback where they do not.
 
 ## Find the file
 

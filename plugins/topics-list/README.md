@@ -1,4 +1,4 @@
-# topics
+# topics-list
 
 A topics list per repository that you and Claude both keep. It shows what the sessions in a repository
 are working on, as topics, the features under them and a few steps under those. Check it at a glance
@@ -23,9 +23,9 @@ from a handover.
 |---|---|
 | Side panel | The tree with fold and unfold, tick and reopen, add a child (`+`), rename (`✎`) and delete (`✕`, asks first), a status chip per link (`PR open · CI ✓ · approved`, `merged`, `closed`), and an input row at the bottom for new topics. Finished topics are listed below the open ones. It opens at session start in a repository that has a `TOPICS.md` (where there is room), and on `/topics`. |
 | `/topics [add <text> \| prune \| undo \| refresh]` | Opens the panel and prints the tree. `add` adds a topic, `prune` removes every topic whose entries are all ticked, `undo` reverses the last delete or prune while nothing else has changed since, `refresh` fetches link states now. |
-| `mcp__topics__topics` tool | Claude's way to read and edit the list: `list`, `add`, `check`, `uncheck`, `rename`, `remove`, `prune`. Every answer ends with the current list. |
+| `mcp__topics-list__topics` tool | Claude's way to read and edit the list: `list`, `add`, `check`, `uncheck`, `rename`, `remove`, `prune`. Every answer ends with the current list. |
 | System prompt section | While `TOPICS.md` exists, Claude is told the list exists, the rules for keeping it (below) and the open topics at the start of the conversation. |
-| `/topics:show` skill | The fallback where the panel and tool do not load (older Claude Code, other clients): Claude reads and edits `TOPICS.md` by hand with the same rules. |
+| `/topics-list:show` skill | The fallback where the panel and tool do not load (older Claude Code, other clients): Claude reads and edits `TOPICS.md` by hand with the same rules. |
 
 The plugin is a hooks module (a "mod", `hooks/register.tsx`) plus that skill. Its logic lives in
 `hooks/core.mjs`, which uses no engine API and is tested with `node --test`.
@@ -98,9 +98,9 @@ picks up outside edits within 2 seconds.
 
 ## Not in 0.1.0
 
-- The handover integration is part of the handover plugin from 0.2.0: `/handover` links the list and
-  offers unticked topics without an issue as follow-up issues, `/pickup` reports state changes. See
-  [Topics list](../handover/README.md#topics-list).
+- The handover integration is part of the session-handover plugin from 0.2.0: `/handover` links the list
+  and offers unticked topics without an issue as follow-up issues, `/pickup` reports state changes. See
+  [Topics list](../session-handover/README.md#topics-list).
 - Branch links, moving entries, adding a sibling in place and a right-click menu row.
 - No button in the window's top-right corner: Claude Code offers no surface there. Use the panel,
   `/topics` or the right side of the desktop app where panes dock.
@@ -131,16 +131,16 @@ picks up outside edits within 2 seconds.
 ## Requirements
 
 - Claude Code 2.1.335 or later, where hooks modules (mods) load: the terminal and the desktop app. The
-  mod API is early access and may change between releases. Elsewhere only the `/topics:show` skill loads.
+  mod API is early access and may change between releases. Elsewhere only the `/topics-list:show` skill loads.
   An older Claude Code refuses the hooks module, and only the skill works there.
 - `git`. Optionally an authenticated `gh` or `glab` for link states.
 
 ## Development
 
 ```bash
-node --test plugins/topics/tests/core.test.mjs
-claude plugin test plugins/topics
-claude plugin validate --strict plugins/topics
+node --test plugins/topics-list/tests/core.test.mjs
+claude plugin test plugins/topics-list
+claude plugin validate --strict plugins/topics-list
 ```
 
 `claude plugin test` runs `tests/pane.test.tsx` against the engine: the panel on the terminal and

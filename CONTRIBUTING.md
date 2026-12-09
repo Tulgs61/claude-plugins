@@ -6,10 +6,10 @@ lists the plugins under `plugins/`, and each plugin is versioned and released on
 ## Development setup
 
 - **Node.js 22 or newer** on `PATH`. Every hook, script and test uses only Node built-ins, except the
-  `topics` hooks module (TypeScript run by Claude Code itself) and its `*.test.tsx` files.
+  `topics-list` hooks module (TypeScript run by Claude Code itself) and its `*.test.tsx` files.
 - **git**.
 - **Claude Code**, for `claude plugin validate`, `claude plugin test` and for trying a plugin out (2.1.335
-  or later for `topics`).
+  or later for `topics-list`).
 
 There is no `package.json` and nothing to install: no `npm install`, no build step.
 
@@ -17,7 +17,7 @@ Try a plugin from your clone by adding the clone as a marketplace inside Claude 
 
 ```text
 /plugin marketplace add /path/to/clone
-/plugin install handover@tulgs61-plugins
+/plugin install session-handover@tulgs61-plugins
 ```
 
 ## Checks
@@ -27,7 +27,7 @@ Run both before you open a pull request:
 ```bash
 node scripts/verify.mjs
 claude plugin validate --strict .
-claude plugin test plugins/topics
+claude plugin test plugins/topics-list
 ```
 
 `scripts/verify.mjs` (also run by `.claude/verify.cmd`) does a leak scan, checks every JSON file and the
