@@ -123,14 +123,28 @@ claude plugin validate --strict .
 claude plugin test plugins/topics-list
 node .github/scripts/changelog-section.mjs session-handover 0.3.0
 node .github/scripts/changelog-section.mjs topics-list 0.2.0
-grep -rInE 'plugins/(handover|topics)/|"name": "(handover|topics)"|(^|[^-])handover:(handover|pickup|fresh)|topics:show|(handover|topics)@tulgs61' . --exclude-dir=.git --exclude-dir=docs --exclude-dir=.claude --exclude=HANDOVER.md --exclude=CHANGELOG.md
+grep -rInE 'plugins/(handover|topics)/|"name": "(handover|topics)"|(^|[^-])handover:(handover|pickup|fresh)|(^|[^-])topics:show|(^|[^-])(handover|topics)@tulgs61' . --exclude-dir=.git --exclude-dir=docs --exclude-dir=.claude --exclude=HANDOVER.md --exclude=CHANGELOG.md
 ```
 
-The grep prints nothing except the `renames` map and the README's rename note. A headless run with only
+The grep prints nothing except the README's rename note. A headless run with only
 `--plugin-dir plugins/session-handover` lists `session-handover:handover`, `session-handover:pickup` and
 `session-handover:fresh` in its init message, and one with `--plugin-dir plugins/topics-list` lists
 `topics-list:show`. After the merge the
 Release workflow tags `session-handover--v0.3.0` and `topics-list--v0.2.0` (`gh release list | head -3`).
+
+**What the trial showed, and what was built instead of step 5** (2026-12-09, directory-source marketplace,
+throwaway configuration, CLI 2.1.335): after the update, `enabledPlugins` and `pluginConfigs` were
+rewritten to the new ids with `forgeHosts` intact, but the install records were dropped, so the two
+plugins were not installed until `claude plugin install <new id>@tulgs61-plugins` was run; the options
+were still there afterwards. Step 4 therefore failed in part. `renames` is kept all the same, because
+with it the settings and options carry over and without it nothing does, and the README's rename note
+tells an existing user to install under the new name if the plugin is missing after the update. Not
+tried: a git-hosted marketplace, and whether a session start reinstalls on its own.
+
+The panel's saved state and the tool name do follow the plugin id (`atom({ plugin: 'topics-list' })`,
+`mcp__topics-list__topics`): the engine rejects a state write under another plugin's name, and composes
+the tool name from the plugin name. The tool name was read from the engine and the tests, not seen in a
+live session.
 
 ## Phase 2: `tasks` skill becomes `tasks-run` (PR 2, branch `refactor/tasks-run-skill`)
 
