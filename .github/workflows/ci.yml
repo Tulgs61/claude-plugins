@@ -47,6 +47,50 @@ jobs:
         if: runner.os == 'Windows'
         run: node --test plugins/tasks-ledger/tests/hooks-verify-consent-windows.test.mjs plugins/tasks-ledger/tests/hooks-verify-consent-shells.test.mjs
 
+      # Trial: does this suite pass on Windows? Removed again before this pull request is merged.
+      - name: Trial on Windows (plugins/session-handover)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if node scripts/verify.mjs --only plugins/session-handover > trial.log 2>&1; then
+            echo "TRIAL plugins/session-handover: pass"; grep -E '^ℹ (tests|pass|fail|skipped)' trial.log
+          else
+            echo "TRIAL plugins/session-handover: FAIL"; grep -E '^(✖|ℹ (tests|pass|fail|skipped)|verify:)' trial.log | head -60
+          fi
+
+      # Trial: does this suite pass on Windows? Removed again before this pull request is merged.
+      - name: Trial on Windows (plugins/tasks-ledger)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if node scripts/verify.mjs --only plugins/tasks-ledger > trial.log 2>&1; then
+            echo "TRIAL plugins/tasks-ledger: pass"; grep -E '^ℹ (tests|pass|fail|skipped)' trial.log
+          else
+            echo "TRIAL plugins/tasks-ledger: FAIL"; grep -E '^(✖|ℹ (tests|pass|fail|skipped)|verify:)' trial.log | head -60
+          fi
+
+      # Trial: does this suite pass on Windows? Removed again before this pull request is merged.
+      - name: Trial on Windows (plugins/topics-list)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if node scripts/verify.mjs --only plugins/topics-list > trial.log 2>&1; then
+            echo "TRIAL plugins/topics-list: pass"; grep -E '^ℹ (tests|pass|fail|skipped)' trial.log
+          else
+            echo "TRIAL plugins/topics-list: FAIL"; grep -E '^(✖|ℹ (tests|pass|fail|skipped)|verify:)' trial.log | head -60
+          fi
+
+      # Trial: does this suite pass on Windows? Removed again before this pull request is merged.
+      - name: Trial on Windows (tests)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if node scripts/verify.mjs --only tests > trial.log 2>&1; then
+            echo "TRIAL tests: pass"; grep -E '^ℹ (tests|pass|fail|skipped)' trial.log
+          else
+            echo "TRIAL tests: FAIL"; grep -E '^(✖|ℹ (tests|pass|fail|skipped)|verify:)' trial.log | head -60
+          fi
+
   validate:
     name: validate plugins
     runs-on: ubuntu-latest
