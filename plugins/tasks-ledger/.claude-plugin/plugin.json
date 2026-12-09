@@ -1,8 +1,8 @@
 {
   "name": "tasks-ledger",
   "displayName": "Tasks Ledger",
-  "version": "0.8.0",
-  "description": "Run a list of tasks as a delegated, reviewed workflow: a JSON task ledger with dependencies and file ownership, one task-implementer per task in its own git worktree, an independent reviewer per task, dependency-ordered local merges, and optional draft PRs. Includes dispatch-contract and verify-gate hooks.",
+  "version": "0.8.1",
+  "description": "Runs a list of tasks as a delegated, reviewed workflow from a JSON task ledger. Each task gets an implementer in its own git worktree and an independent reviewer, merges follow the dependencies, and two hooks block implementer dispatches without proof and budget and send Claude back when the verify command fails.",
   "author": {
     "name": "Tulgs61"
   },

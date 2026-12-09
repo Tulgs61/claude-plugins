@@ -106,6 +106,97 @@ for (const entry of entries) {
   });
 }
 
+// Every plugin presents itself the same way: the same manifest keys in the same order, and a README with
+// the same sections in the same order.
+const MANIFEST_ORDER = [
+  'name', 'displayName', 'version', 'description', 'author', 'license', 'homepage', 'repository', 'keywords',
+  'types', 'userConfig',
+];
+const README_HEADINGS = [
+  '## Install', '## Requirements', '## Skills and commands', '## Configuration', '## Files it writes',
+  '## Limitations', '## Security', '## Tests', '## License',
+];
+
+// The README's lines outside fenced code blocks, so that a heading inside an example does not count.
+function proseLines(text) {
+  const out = [];
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*(`{3,}|~{3,})/);
+    if (m) {
+      if (fence === null) fence = m[1][0];
+      else if (m[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence === null) out.push(line);
+  }
+  return out;
+}
+
+// The lines of the section that starts with `heading`, up to the next `## ` heading.
+function sectionOf(text, heading) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf(heading);
+  if (start === -1) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex(l => /^## /.test(l));
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n');
+}
+
+for (const entry of entries) {
+  const manifest = () => readJson(path.join(pluginDir(entry), '.claude-plugin', 'plugin.json'));
+  const readme = () => readFileSync(path.join(pluginDir(entry), 'README.md'), 'utf8');
+
+  test(`${entry.name}: plugin.json has a displayName`, () => {
+    const { displayName } = manifest();
+    assert.equal(typeof displayName, 'string', 'displayName must be a string');
+    assert.ok(displayName.trim().length > 0, 'displayName must not be empty');
+  });
+
+  test(`${entry.name}: plugin.json has five to seven keywords`, () => {
+    const { keywords } = manifest();
+    assert.ok(Array.isArray(keywords), 'keywords must be an array');
+    assert.ok(keywords.length >= 5 && keywords.length <= 7, `expected 5 to 7 keywords, got ${keywords.length}`);
+    for (const k of keywords) assert.ok(typeof k === 'string' && k.length > 0, `bad keyword ${JSON.stringify(k)}`);
+    assert.equal(new Set(keywords).size, keywords.length, 'duplicate keywords');
+  });
+
+  test(`${entry.name}: plugin.json keys follow the shared order`, () => {
+    const keys = Object.keys(manifest());
+    const unknown = keys.filter(k => !MANIFEST_ORDER.includes(k));
+    assert.deepEqual(unknown, [], `keys outside the shared order: ${unknown}`);
+    const expected = MANIFEST_ORDER.filter(k => keys.includes(k));
+    assert.deepEqual(keys, expected);
+  });
+
+  test(`${entry.name}: README has the shared sections in the shared order`, () => {
+    const lines = proseLines(readme());
+    assert.equal(lines[0], `# ${entry.name}`, 'the README starts with the plugin id as its title');
+    const opening = lines.slice(1).find(l => l.trim() !== '');
+    assert.ok(opening && !/^(#|\||```)/.test(opening), 'an opening paragraph follows the title');
+    const headings = lines.filter(l => /^## /.test(l));
+    const positions = README_HEADINGS.map(h => {
+      const found = headings.filter(x => x === h).length;
+      assert.equal(found, 1, `expected exactly one "${h}" heading, found ${found}`);
+      return headings.indexOf(h);
+    });
+    assert.deepEqual([...positions].sort((a, b) => a - b), positions, `headings out of order: ${headings.join(' | ')}`);
+    assert.equal(headings[0], '## Install', 'Install is the first section');
+    assert.equal(headings[1], '## Requirements', 'Requirements follows Install');
+    assert.equal(headings[2], '## Skills and commands', 'Skills and commands follows Requirements');
+    assert.equal(headings.at(-1), '## License', 'License is the last section');
+    const tail = headings.slice(headings.indexOf('## Configuration'));
+    assert.deepEqual(tail, README_HEADINGS.slice(3), 'nothing else between Configuration and License');
+  });
+
+  test(`${entry.name}: README install section names ${entry.name}@${marketplace.name}`, () => {
+    const install = sectionOf(readme(), '## Install');
+    assert.notEqual(install, null, 'no ## Install section');
+    assert.ok(install.includes('/plugin marketplace add '), 'the install section adds the marketplace');
+    assert.ok(install.includes(`/plugin install ${entry.name}@${marketplace.name}`), 'the install section installs the plugin');
+  });
+}
+
 // Strict SemVer 2.0.0 (the regex from semver.org): no leading zeros, no "v" prefix.
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;

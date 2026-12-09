@@ -9,6 +9,14 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.1] - 2026-12-09
+
+#### Changed
+
+- Shows as "Session Handover", with a shorter description and a README laid out like the other
+  READMEs here (install, requirements, examples, configuration, files it writes, limitations).
+  No behaviour changes.
+
 ### [0.3.0] - 2026-12-09
 
 #### Changed
@@ -83,6 +91,13 @@ version `<version>` is tagged `<name>--v<version>`.
 - Shared repository conventions in `rules/conventions.md`.
 
 ## tasks-ledger
+
+### [0.8.1] - 2026-12-09
+
+#### Changed
+
+- A shorter description, and a README laid out like the other READMEs here (install, requirements,
+  examples, configuration, files it writes, limitations). No behaviour changes.
 
 ### [0.8.0] - 2026-12-09
 
@@ -443,6 +458,14 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## mockup-loop
 
+### [0.1.1] - 2026-12-09
+
+#### Changed
+
+- Shows as "Mockup Loop", with a shorter description and a README laid out like the other
+  READMEs here (install, requirements, examples, configuration, files it writes, limitations).
+  No behaviour changes.
+
 ### [0.1.0] - 2026-10-05
 
 #### Added
@@ -456,6 +479,14 @@ version `<version>` is tagged `<name>--v<version>`.
 - No hooks: nothing runs unless the skill is invoked.
 
 ## topics-list
+
+### [0.2.1] - 2026-12-09
+
+#### Changed
+
+- Shows as "Topics List", with a shorter description and a README laid out like the other
+  READMEs here (install, requirements, examples, configuration, files it writes, limitations).
+  No behaviour changes.
 
 ### [0.2.0] - 2026-12-09
 
