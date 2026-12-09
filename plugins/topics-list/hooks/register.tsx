@@ -7,7 +7,7 @@ import * as core from './core.mjs'
 type $ = EngineInterface
 
 const PANE = 'topics'
-const TOOL = 'mcp__topics__topics'
+const TOOL = 'mcp__topics-list__topics'
 const FILE_POLL_MS = 2000
 const STATUS_POLL_MS = 5 * 60 * 1000
 const MAX_GITLAB_LINKS = 40
@@ -22,7 +22,7 @@ const INITIAL: TopicsView = {
   confirm: null,
 }
 // Change the tag when TopicsView changes: it declines what an earlier version stored.
-const view = atom({ plugin: 'topics', key: 'view' } as const, INITIAL, { shape: 'view-2' })
+const view = atom({ plugin: 'topics-list', key: 'view' } as const, INITIAL, { shape: 'view-2' })
 
 // The module's own copy, for hooks that do not draw (prompt.compose, the tool). Reset on reload;
 // session.start fills it again.

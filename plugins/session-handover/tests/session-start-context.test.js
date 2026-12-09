@@ -161,6 +161,30 @@ test('compact asks for a plan and ledger re-read without the /pickup hint', () =
   assert.doesNotMatch(ctx, /pickup/);
 });
 
+test('injected text names skills under the plugin id session-handover, never the old id handover', () => {
+  const OLD_ID = /(^|[^-])handover:(handover|pickup|fresh)\b/m;
+  const { repo, env } = sandbox();
+  const plans = path.join(repo, 'docs', 'plans');
+  fs.mkdirSync(plans, { recursive: true });
+  fs.mkdirSync(path.join(repo, '.claude', 'runs'), { recursive: true });
+  fs.writeFileSync(path.join(plans, '2026-09-29-csv-export.md'), '---\nstatus: in-progress\n---\n# Plan\n');
+  fs.writeFileSync(path.join(repo, '.claude', 'runs', '2026-09-29-csv-export.json'), '{}');
+  fs.writeFileSync(path.join(repo, 'HANDOVER.md'), HANDOVER);
+  const seen = [];
+  for (const source of ['startup', 'resume', 'compact', 'clear', 'fresh']) {
+    if (source === 'fresh') assert.equal(spawnSync(process.execPath, [ARM, repo], { env }).status, 0);
+    const r = runHook(env, JSON.stringify({ source: source === 'fresh' ? 'clear' : source, cwd: repo }));
+    assert.equal(r.status, 0);
+    const ctx = context(r.stdout);
+    assert.doesNotMatch(ctx, OLD_ID, `${source}: ${ctx}`);
+    seen.push(ctx);
+  }
+  assert.match(seen[0], /the session-handover:pickup skill/);
+  assert.match(seen[4], /Context was cleared with \/fresh/);
+  // Branches this run does not reach are held by the source text.
+  assert.doesNotMatch(fs.readFileSync(HOOK, 'utf8'), OLD_ID);
+});
+
 test('startup without HANDOVER.md, plan or ledger prints nothing', () => {
   const { repo, env } = sandbox();
   const r = runHook(env, JSON.stringify({ source: 'startup', cwd: repo }));

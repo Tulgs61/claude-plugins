@@ -1,6 +1,7 @@
-// Tests of the topics plugin's pure logic. Run: node --test plugins/topics/tests/core.test.mjs
+// Tests of the topics-list plugin's pure logic. Run: node --test plugins/topics-list/tests/core.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as core from '../hooks/core.mjs';
 
 const SAMPLE = [
@@ -220,8 +221,8 @@ test('render, counts and the prompt section', () => {
   assert.match(core.render(d, { maxLines: 2 }), /… 5 more lines/);
   assert.equal(core.render(core.parse('')), '(no entries)');
   assert.deepEqual(core.counts(d), { open: 2, done: 1 });
-  const section = core.promptSection(d, '/r/TOPICS.md', 'mcp__topics__topics');
-  assert.match(section, /mcp__topics__topics/);
+  const section = core.promptSection(d, '/r/TOPICS.md', 'mcp__topics-list__topics');
+  assert.match(section, /mcp__topics-list__topics/);
   assert.match(section, /```text\n1 tasks-ledger: scoped prune #33\n2 \/tasks name collision\n```$/);
   assert.doesNotMatch(section, /release 0\.6\.0/, 'finished topics are left out');
 });
@@ -314,4 +315,20 @@ test('review: twin siblings get distinct keys; gh error messages are read', () =
   assert.equal(new Set(keys).size, 3);
   assert.equal(keys[0], 'dup');
   assert.equal(core.githubProblem({ message: 'Bad credentials' }), 'gh: Bad credentials');
+});
+
+test('the tool name the docs give is the one the hooks module registers and listens for', () => {
+  const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  const hooks = read('hooks/register.tsx');
+  const constant = hooks.match(/^const TOOL = '([^']+)'$/m)?.[1];
+  assert.ok(constant, 'hooks/register.tsx declares const TOOL');
+  // Claude Code names a hooks module's tool mcp__<plugin name>__<registered name>.
+  const plugin = JSON.parse(read('.claude-plugin/plugin.json')).name;
+  const registered = hooks.match(/\$\.tool\.register\(\{\s*name: '([^']+)'/)?.[1];
+  assert.equal(constant, `mcp__${plugin}__${registered}`);
+  assert.match(hooks, /on\('tool\.run', \{ tool: TOOL \}/);
+  for (const doc of ['skills/show/SKILL.md', 'README.md']) {
+    const names = [...new Set(read(doc).match(/mcp__[\w-]+__\w+/g) ?? [])];
+    assert.deepEqual(names, [constant], `${doc} names the tool as registered`);
+  }
 });

@@ -1,15 +1,15 @@
-// The handover plugin reads TOPICS.md and forge answers with its own copy of the topics plugin's
-// rules (plugins/handover/scripts/topics-links.js). This test holds the two copies together.
+// The session-handover plugin reads TOPICS.md and forge answers with its own copy of the topics-list
+// plugin's rules (plugins/session-handover/scripts/topics-links.js). This test holds the two copies together.
 // Node built-ins only. Run: node --test tests/topics-links-parity.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import * as core from '../plugins/topics/hooks/core.mjs';
+import * as core from '../plugins/topics-list/hooks/core.mjs';
 
 const require = createRequire(import.meta.url);
-const tl = require('../plugins/handover/scripts/topics-links.js');
+const tl = require('../plugins/session-handover/scripts/topics-links.js');
 
-// The fixtures of plugins/handover/tests/topics-links.test.js, plus a few edge cases.
+// The fixtures of plugins/session-handover/tests/topics-links.test.js, plus a few edge cases.
 const FIXTURES = {
   nested: [
     '# Topics',
@@ -53,7 +53,7 @@ const FIXTURES = {
 const crlf = Object.fromEntries(Object.entries(FIXTURES).map(([k, v]) => [`${k} (CRLF)`, v.replace(/\n/g, '\r\n')]));
 
 for (const [name, text] of Object.entries({ ...FIXTURES, ...crlf })) {
-  test(`parity: tokens and counts agree with the topics plugin for ${name}`, () => {
+  test(`parity: tokens and counts agree with the topics-list plugin for ${name}`, () => {
     const doc = core.parse(text);
     const coreTokens = [...new Set(core.flatten(core.tree(doc)).flatMap(n => core.links(n.text)))];
     assert.deepEqual(tl.allTokens(text), coreTokens);

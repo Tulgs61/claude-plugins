@@ -1,15 +1,15 @@
 {
   "name": "tulgs61-plugins",
-  "description": "Claude Code plugins for session continuity (handover), delegated, reviewed task runs (tasks-ledger), picking UI variants by clicking in a local mockup page (mockup-loop) and a shared, foldable topics list per repository (topics).",
+  "description": "Claude Code plugins for session continuity (session-handover), delegated, reviewed task runs (tasks-ledger), picking UI variants by clicking in a local mockup page (mockup-loop) and a shared, foldable topics list per repository (topics-list).",
   "owner": {
     "name": "Tulgs61"
   },
   "plugins": [
     {
-      "name": "handover",
-      "source": "./plugins/handover",
+      "name": "session-handover",
+      "source": "./plugins/session-handover",
       "description": "Session continuity for Claude Code: /handover writes one HANDOVER.md per repo and links the repo's TOPICS.md topics list with the state of its issues and PRs, /pickup continues from it with a drift check, /fresh clears context and carries the next prompt across /clear. A SessionStart hook re-injects the handover after /fresh and reminds Claude to re-read the active plan and task ledger after compaction or resume.",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "name": "tasks-ledger",
@@ -24,10 +24,14 @@
       "version": "0.1.0"
     },
     {
-      "name": "topics",
-      "source": "./plugins/topics",
+      "name": "topics-list",
+      "source": "./plugins/topics-list",
       "description": "A persistent, foldable topics list per repository (TOPICS.md) that you and Claude both keep: topics, features and steps in a side panel and /topics, with live GitHub/GitLab issue and PR state and entries that tick themselves when their PR merges.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
-  ]
+  ],
+  "renames": {
+    "handover": "session-handover",
+    "topics": "topics-list"
+  }
 }

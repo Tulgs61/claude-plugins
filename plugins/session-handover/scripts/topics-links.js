@@ -6,8 +6,8 @@
 // TOPICS.md at the main checkout's root, asks gh or glab for the state of the issues and PRs its
 // entries link, and prints one fact per line. As a module, it gives the tests every step on its own.
 //
-// The topics plugin keeps its own copy of the reading rules (plugins/topics/hooks/core.mjs, an ES
-// module for the mod engine that handover cannot rely on). tests/topics-links-parity.test.mjs keeps
+// The topics-list plugin keeps its own copy of the reading rules (plugins/topics-list/hooks/core.mjs, an ES
+// module for the mod engine that session-handover cannot rely on). tests/topics-links-parity.test.mjs keeps
 // the two from drifting.
 //
 // TOPICS.md is untrusted text: it is read only as a regular file inside the main checkout root, and
@@ -397,7 +397,7 @@ function fetchStates(tokens, remote, exec = defaultExec) {
   const info = parseRemote(r.url);
   if (!info) return { states: {}, note: 'no GitHub or GitLab remote named origin' };
   if (!hostAllowed(info.host, r.hosts)) {
-    return { states: {}, note: `${info.host} is not an allowed forge host; add it to the handover plugin's forgeHosts option to ask it` };
+    return { states: {}, note: `${info.host} is not an allowed forge host; add it to the session-handover plugin's forgeHosts option to ask it` };
   }
   return info.forge === 'github' ? fromGithub(list, info, exec) : fromGitlab(list, info, exec);
 }

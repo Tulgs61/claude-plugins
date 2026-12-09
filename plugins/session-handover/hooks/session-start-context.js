@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// SessionStart hook for the handover plugin.
+// SessionStart hook for the session-handover plugin.
 //
 // - clear + trusted, fresh /fresh marker + HANDOVER.md: inject the handover essentials once. The
 //   marker is looked up under the lexical root and, failing that, under the root with symlinks
@@ -357,7 +357,7 @@ function buildContext(input) {
     if (line) parts.push(line);
   }
   if (source !== 'compact' && isFile(handover)) {
-    parts.push(`${handover} exists. Run /pickup (the handover:pickup skill) to continue from it.`);
+    parts.push(`${handover} exists. Run /pickup (the session-handover:pickup skill) to continue from it.`);
   }
   return parts.length ? parts.join('\n') : null;
 }

@@ -1,4 +1,4 @@
-// Pure logic of the topics plugin: no engine, no Node imports, so the mod and the node tests share it.
+// Pure logic of the topics-list plugin: no engine, no Node imports, so the mod and the node tests share it.
 //
 // TOPICS.md is a Markdown checklist. Items are `- [ ] text` / `- [x] text` lines; nesting comes from
 // indentation. Every line the parser does not understand is kept byte for byte, and an edit rewrites

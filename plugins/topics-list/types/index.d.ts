@@ -1,4 +1,4 @@
-// The $.state contract of the topics plugin: what the panel draws from.
+// The $.state contract of the topics-list plugin: what the panel draws from.
 
 export type TopicsStatus = {
   kind: 'issue' | 'pr'
@@ -34,6 +34,6 @@ export type TopicsView = {
 
 declare module 'claude-code' {
   interface PluginState {
-    topics: { view: Shaped<TopicsView> }
+    'topics-list': { view: Shaped<TopicsView> }
   }
 }

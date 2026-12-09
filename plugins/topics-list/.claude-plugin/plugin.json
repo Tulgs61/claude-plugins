@@ -1,6 +1,6 @@
 {
-  "name": "topics",
-  "version": "0.1.0",
+  "name": "topics-list",
+  "version": "0.2.0",
   "description": "A persistent, foldable topics list per repository (TOPICS.md) that you and Claude both keep: topics, features and steps in a side panel and /topics, with live GitHub/GitLab issue and PR state and entries that tick themselves when their PR merges.",
   "author": {
     "name": "Tulgs61"
