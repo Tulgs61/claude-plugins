@@ -183,7 +183,7 @@ clear and count each other's state. The state is kept per session and project, i
 
 ```text
 .claude-plugin/plugin.json   manifest
-skills/                      tasks, tasks-plan, dispatch
+skills/                      tasks-run, tasks-plan, dispatch
 agents/                      task-implementer, reviewer
 hooks/                       hooks.json, dispatch-guard.js, verify-gate.js
 workflows/tasks-engine.js    the workflow /tasks-run runs
