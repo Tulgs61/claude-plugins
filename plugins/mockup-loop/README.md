@@ -5,6 +5,22 @@ them side by side in one local page, you click the one that fits, Claude builds 
 pick, the page reloads itself, and the loop repeats until the design fits. Then Claude implements it 1:1 in
 your project.
 
+## Install
+
+```text
+/plugin marketplace add Tulgs61/claude-plugins
+/plugin install mockup-loop@tulgs61-plugins
+```
+
+## Requirements
+
+- Claude Code 2.1.139 or later, with plugin support.
+- Node.js on `PATH`. Only built-ins are used; nothing is installed from npm.
+- A browser on the same machine as Claude Code (the page is served on `127.0.0.1`).
+- Optional: a browser tool in the session, so Claude can send screenshots and verify the final result.
+
+## Skills and commands
+
 | Component | What it does |
 |---|---|
 | `/mockup-loop:click-loop [what to design]` | The skill. Runs the loop: writes the variants page, starts the local server and a waiter in background mode, reads your pick, writes the next round, and at the end implements the chosen design and cleans up. Claude also invokes it on phrases such as "show me variants" or "let me pick". |
@@ -12,6 +28,12 @@ your project.
 | [`scripts/loop-client.js`](scripts/loop-client.js) | The client helper, served as `/__loop.js`. A mockup page includes it and calls `pick('<id>', '<optional note>')`. |
 
 No hooks, no MCP server, no `bin/` directory. Nothing runs unless the skill is invoked.
+
+Example:
+
+```text
+/mockup-loop:click-loop the empty state of the inbox page
+```
 
 ## How the loop runs
 
@@ -55,6 +77,24 @@ click.
 `wait` reads `picks.jsonl` itself every 500 ms (no shell tools), handles lines that arrive in several
 chunks and skips malformed lines.
 
+## Configuration
+
+None. The plugin has no settings.
+
+## Files it writes
+
+- A loop directory under the OS temp directory (`click-loop-XXXXXX`), made by `init`: the `.click-loop`
+  marker, `round.txt`, the `index.html` Claude writes for each round, `picks.jsonl` with the picks and,
+  while the server runs, `server.json`. `stop --clean` deletes the directory at the end of the loop.
+- The chosen design, implemented by Claude in your project at the end of the loop, like any other edit.
+
+## Limitations
+
+- The page is served on `127.0.0.1` only, so the browser must run on the same machine as Claude Code.
+  There is no LAN or remote mode.
+- The server exits after 30 idle minutes and after 4 hours in any case; `wait` gives up after 600 s by
+  default, and Claude then asks in chat or waits again.
+
 ## Security
 
 - **Loopback only.** The server binds `127.0.0.1` and nothing else; it is not reachable from your network.
@@ -77,12 +117,6 @@ chunks and skips malformed lines.
 - **No hooks.** The plugin registers no hooks and runs nothing on its own; the server lives only while the
   loop runs and stops after 30 idle minutes or 4 hours at most.
 
-## Requirements
-
-- Node.js on `PATH`. Only built-ins are used; nothing is installed from npm.
-- A browser on the same machine as Claude Code (the page is served on `127.0.0.1`).
-- Optional: a browser tool in the session, so Claude can send screenshots and verify the final result.
-
 ## Tests
 
 ```bash
@@ -92,13 +126,6 @@ node --test "plugins/mockup-loop/tests/*.test.mjs"
 Each test uses its own temp dir, kills the servers it started, and the suite finishes in well under a
 minute. Test titles start with `spec <n>:`, the case number in the design spec
 ([`docs/specs/2026-10-02-mockup-loop.md`](../../docs/specs/2026-10-02-mockup-loop.md)).
-
-## Origin
-
-Replaces a personal workflow that served mockups with a generic static file server and detected clicks by
-polling its access log, which proved fragile (buffered logs, stale matches across rounds, piled-up watcher
-loops, a reaped background server). The workflow is the same; the transport is rebuilt around an explicit
-pick endpoint, a round number and a waiter with exit codes.
 
 ## License
 

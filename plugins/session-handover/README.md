@@ -4,6 +4,22 @@ Session continuity for Claude Code. One `HANDOVER.md` per repository, written at
 picked up at the start of the next one, plus a way to clear the context mid-task without losing the
 thread.
 
+## Install
+
+```text
+/plugin marketplace add Tulgs61/claude-plugins
+/plugin install session-handover@tulgs61-plugins
+```
+
+## Requirements
+
+- Claude Code 2.1.139 or later, with plugin support (the SessionStart hook is registered in exec form).
+- Node.js on `PATH` (hook, marker script and `scripts/topics-links.js`).
+- `git` for the state the skills collect; `gh` (GitHub) or `glab` (GitLab) optionally, for PR, CI and
+  topics link state. The skills skip forge checks when the CLI is missing.
+
+## Skills and commands
+
 | Component | What it does |
 |---|---|
 | `/handover [focus]` | Writes or refreshes `HANDOVER.md` in the repo root. Merges the existing file instead of replacing it, records branch, SHA, PR and CI state from real commands, links follow-up issues, keeps private data out, and ends with one self-contained next action. |
@@ -17,6 +33,14 @@ and `/session-handover:fresh`. Short names such as `/pickup` may also resolve wh
 claims the name, but that is not guaranteed; the table above uses them for brevity. Claude also
 invokes the skills on phrases such as "wrap up", "continue where we left off" or "clear the context
 and then ...".
+
+Examples:
+
+```text
+/session-handover:handover the auth refactor
+/session-handover:pickup
+/session-handover:fresh run the integration tests and fix what fails
+```
 
 ## The SessionStart hook
 
@@ -130,11 +154,34 @@ The skills and the hook share the conventions in [`rules/conventions.md`](rules/
 
 A project's own `CLAUDE.md` that says otherwise wins.
 
-## Requirements
+## Configuration
 
-- Node.js on `PATH` (hook and marker script).
-- `git` for the state the skills collect; `gh` (GitHub) or `glab` (GitLab) optionally, for PR, CI and
-  topics link state. The skills skip forge checks when the CLI is missing.
+One setting, **Extra forge hosts** (`forgeHosts`, empty by default): self-hosted GitHub Enterprise or
+GitLab hosts that `/handover` and `/pickup` may ask for the state of issues and PRs, separated by spaces
+or commas. A listed host must have `github` or `gitlab` in its name; `github.com` and `gitlab.com` are
+always allowed. See **Forge hosts** under [Topics list](#topics-list).
+
+## Files it writes
+
+- `HANDOVER.md` in the repository root, written by `/handover` and `/fresh` and left uncommitted unless
+  you ask for a commit.
+- `claude-fresh-<hash>.json` in the OS temp directory, written by `/fresh` and deleted once the hook has
+  read it (see [The /fresh marker](#the-fresh-marker)).
+- With a `TOPICS.md`: for each topic you accept as a follow-up, `/handover` creates the issue and appends
+  its number to the entry. On GitHub the issue body goes through a file outside the repository. Nothing
+  is created without your yes.
+
+The SessionStart hook and `scripts/topics-links.js` write no file.
+
+## Limitations
+
+- Short names such as `/pickup` may not resolve when another skill or command claims the name; use the
+  namespaced names such as `/session-handover:pickup`.
+- After `/fresh`, the handover is re-injected only on the next `/clear` within 12 hours of arming the
+  marker, and only its essentials, capped at 4000 characters.
+- Issue and PR state is fetched only from `github.com`, `gitlab.com` and the hosts in `forgeHosts`, and
+  only through `gh` or `glab`; without them the skills skip the forge checks. The size and link limits
+  are listed under **Limits** in [Topics list](#topics-list).
 
 ## Security
 
@@ -157,13 +204,6 @@ node --test "plugins/session-handover/tests/**/*.test.*"
 
 The tests use temporary directories and give the spawned hook an isolated `HOME` and `TMPDIR`, so real
 markers are never read or deleted.
-
-## Origin
-
-The skills, the SessionStart hook, the marker script and the conventions were reimplemented from the
-behaviour spec in [`docs/specs/2026-10-02-handover.md`](../../docs/specs/2026-10-02-handover.md)
-and its amendments, written fresh against that spec. Paths into the plugin go through
-`${CLAUDE_PLUGIN_ROOT}`.
 
 ## License
 

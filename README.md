@@ -178,8 +178,8 @@ The terminal prompt keeps a plain shell call from answering, but it is not the s
 program can fake a terminal. The boundary is Claude Code's permission prompt. Deny any tool call that runs
 `verify-consent.js` or writes `verify-consent.json`, unless you asked for it.
 
-On native Windows the approve prompt is not available yet, so an approval cannot be recorded there and the
-gate never runs `verify.cmd`.
+On native Windows `approve` asks in the console window it runs in, and the printed command is for
+PowerShell instead of a POSIX shell; see [tasks-ledger security](plugins/tasks-ledger/README.md#security).
 
 **Which file runs.** The hook starts from the working directory of the session that stops and takes the
 nearest `.claude/verify.cmd` between that directory and its git root (the repository or worktree root,
@@ -268,15 +268,13 @@ Without the file the leak scan is skipped with a notice and the other checks sti
 
 How to propose changes and cut a release is described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Origin and status
+## Status
 
-`session-handover` and `tasks-ledger` were reimplemented from the behaviour specs in [docs/specs](docs/specs/).
-`mockup-loop` was extracted from a personal Claude Code setup and packaged as a plugin. `topics-list` was
-designed in [docs/specs](docs/specs/2026-12-08-topics.md) and built as a hooks module. Each plugin's
-current version is in the marketplace manifest and its changelog section.
+Each plugin's current version is in the marketplace manifest and its changelog section.
 
-Tested by hand on macOS with Node 26. CI runs the checks on Linux, macOS and Windows; the `session-handover`
-and `tasks-ledger` test suites are POSIX-only.
+CI runs `node scripts/verify.mjs` on Linux and macOS with Node 22 and 24. On Windows it runs only the
+`mockup-loop` suite and the two `tasks-ledger` tests of approving a check on native Windows; the
+`session-handover` and `tasks-ledger` test suites are POSIX-only.
 
 ## License
 

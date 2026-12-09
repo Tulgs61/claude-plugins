@@ -12,10 +12,18 @@ A Claude Code plugin that turns a list of tasks into a delegated, reviewed run:
 The rules everything here follows (dispatch contract, writer ≠ reviewer, ledger/worktree/branch layout,
 the `.claude/verify.cmd` opt-in) are in [`rules/conventions.md`](rules/conventions.md).
 
+## Install
+
+```text
+/plugin marketplace add Tulgs61/claude-plugins
+/plugin install tasks-ledger@tulgs61-plugins
+```
+
 ## Requirements
 
-- Claude Code with plugin support, `node` on `PATH` (hooks and the helper are Node scripts using only
-  built-ins), and `git`. For PRs: an authenticated `gh` (GitHub) or `glab` (GitLab).
+- Claude Code 2.1.139 or later with plugin support (the hooks are registered in exec form), `node` on
+  `PATH` (hooks and the helper are Node scripts using only built-ins), and `git`. For PRs: an
+  authenticated `gh` (GitHub) or `glab` (GitLab).
 - **Dynamic workflows** for `/tasks-run`: available on paid plans and with API access; on Pro, turn on
   *Dynamic workflows* in `/config`. They must not be disabled (`disableWorkflows` setting or
   `CLAUDE_CODE_DISABLE_WORKFLOWS=1`). Planning (`tasks-plan`), `dispatch` and the hooks work without them.
@@ -26,6 +34,27 @@ the `.claude/verify.cmd` opt-in) are in [`rules/conventions.md`](rules/conventio
   allow rule) or let Claude run the workflow by name.
 - A committed `.claude/verify.cmd` in the target repo (the workflow refuses to start without it), and
   `.claude/runs/` plus `.claude/worktrees/` in its `.gitignore`.
+
+## Skills and commands
+
+| Skill | What it does |
+|---|---|
+| `/tasks-ledger:tasks-run <task list> [open PRs]` | Plans the ledger via `tasks-plan`, shows the rounds, asks once, runs the workflow, reports per task. Also `add <task>` (joins a running run through the ledger's `.inbox.jsonl`), `resume`, `retry <Tn>`, `status`, `cleanup`. |
+| `/tasks-ledger:tasks-plan [goal or spec]` | Writes or refreshes `.claude/runs/YYYY-MM-DD-<topic>.json` (schema: [`schemas/tasks.schema.json`](schemas/tasks.schema.json)) and stops. Partitions by file, serialises overlapping file globs with `dependsOn`, picks the base branch from the project's documented git rules or else the repo's default branch. Runs in a forked context. |
+| `/tasks-ledger:dispatch [task id or task]` | Renders the six-part dispatch contract (outcome, proof, constraints, deliverable, budget, escalation) for one task, as an Agent call, a `claude --bg` command or a `/goal`. Refuses without proof and budget. |
+
+Examples:
+
+```text
+/tasks-ledger:tasks-run fix the login timeout; add a CSV export to the reports page; open PRs
+/tasks-ledger:tasks-plan docs/specs/csv-export.md
+/tasks-ledger:dispatch T2
+```
+
+`/tasks-ledger:tasks-run` starts the `tasks-engine` workflow, which starts the `task-implementer` and
+`reviewer` agents; see [How a run works](#how-a-run-works) and [Agents](#agents).
+
+## How a run works
 
 ### Long runs
 
@@ -117,14 +146,6 @@ removes nothing until you agree.
 A finished run reminds you to run `/tasks-run cleanup` once its work has landed: after its PRs merge, or
 after you merge the integration branch.
 
-## Skills
-
-| Skill | What it does |
-|---|---|
-| `/tasks-ledger:tasks-run <task list> [open PRs]` | Plans the ledger via `tasks-plan`, shows the rounds, asks once, runs the workflow, reports per task. Also `add <task>` (joins a running run through the ledger's `.inbox.jsonl`), `resume`, `retry <Tn>`, `status`, `cleanup`. |
-| `/tasks-ledger:tasks-plan [goal or spec]` | Writes or refreshes `.claude/runs/YYYY-MM-DD-<topic>.json` (schema: [`schemas/tasks.schema.json`](schemas/tasks.schema.json)) and stops. Partitions by file, serialises overlapping file globs with `dependsOn`, picks the base branch from the project's documented git rules or else the repo's default branch. Runs in a forked context. |
-| `/tasks-ledger:dispatch [task id or task]` | Renders the six-part dispatch contract (outcome, proof, constraints, deliverable, budget, escalation) for one task, as an Agent call, a `claude --bg` command or a `/goal`. Refuses without proof and budget. |
-
 ## Agents
 
 | Agent | Role |
@@ -195,7 +216,37 @@ rules/conventions.md         conventions the skills, agents and hooks follow
 tests/                       node:test suites
 ```
 
-## Security notes
+## Configuration
+
+The plugin has no settings of its own. A run is configured in its ledger and in the workflow args:
+`maxParallel` and `removeWorktreeAfterMerge` at the top level of the ledger and `model` and
+`reviewModel` per task (see [How a run works](#how-a-run-works)); `implementerAgent`, `reviewerAgent`
+and `keepGoing` as workflow args (see [Using your own agents](#using-your-own-agents)); `prs: true` in
+the ledger only when you asked for PRs. A repository turns the verify gate on by committing
+`.claude/verify.cmd` and approving it (see [Hooks](#hooks) and [Security](#security)).
+
+## Files it writes
+
+- The ledger, `.claude/runs/YYYY-MM-DD-<topic>.json`, and next to it the run lock (`.lock`, with its
+  `.lock.guard`), the inbox of `/tasks-run add` (`.inbox.jsonl`) and the output of detached `verify` and
+  `merge` runs (`.ops-*`).
+- One worktree per task under `.claude/worktrees/<topic>-*`, the local branches `task/<topic>/<Tn>`,
+  `task/<topic>/<Tn>-base` and `task/<topic>/integration`, and the commits and merges on them.
+  `/tasks-run cleanup` removes them once the work has landed, after a dry run and your agreement.
+- Only with `prs: true`: pushed `task/<topic>/*` branches and draft PRs.
+- The verify gate's state, `claude-verify-<session>-<project hash>.json`, in the OS temp directory, and
+  verify approvals in `verify-consent.json` in the plugin's data directory.
+
+## Limitations
+
+- `/tasks-run` needs dynamic workflows (see [Requirements](#requirements)); without them only
+  `tasks-plan`, `dispatch` and the hooks work.
+- The run lock can go stale during one very long agent call when every workflow agent slot is taken,
+  and its refresh does not run while the computer sleeps (see [Long runs](#long-runs)).
+- At most 16 tasks run at once (`maxParallel`, default 3), and tasks with overlapping `files` never run
+  together.
+
+## Security
 
 - **Hooks run `node`** on scripts from this plugin in every session where the plugin is enabled.
   `dispatch-guard.js` only reads stdin. `verify-gate.js` writes small state files to the OS temp dir and,

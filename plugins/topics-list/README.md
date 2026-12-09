@@ -19,6 +19,23 @@ from a handover.
 - [x] release 0.6.0 #32
 ```
 
+## Install
+
+```text
+/plugin marketplace add Tulgs61/claude-plugins
+/plugin install topics-list@tulgs61-plugins
+```
+
+## Requirements
+
+- Claude Code 2.1.335 or later, where hooks modules (mods) load: the terminal and the desktop app. The
+  mod API is early access and may change between releases. Elsewhere only the `/topics-list:show` skill loads.
+  An older Claude Code refuses the hooks module, and only the skill works there.
+- `git`. Optionally an authenticated `gh` or `glab` for link states.
+- No Node.js at run time: the hooks module runs inside Claude Code. The tests need Node.js.
+
+## Skills and commands
+
 | Component | What it does |
 |---|---|
 | Side panel | The tree with fold and unfold, tick and reopen, add a child (`+`), rename (`✎`) and delete (`✕`, asks first), a status chip per link (`PR open · CI ✓ · approved`, `merged`, `closed`), and an input row at the bottom for new topics. Finished topics are listed below the open ones. It opens at session start in a repository that has a `TOPICS.md` (where there is room), and on `/topics`. |
@@ -29,6 +46,17 @@ from a handover.
 
 The plugin is a hooks module (a "mod", `hooks/register.tsx`) plus that skill. Its logic lives in
 `hooks/core.mjs`, which uses no engine API and is tested with `node --test`.
+
+Examples:
+
+```text
+/topics
+/topics add CSV export for the reports page #41
+/topics-list:show
+```
+
+Claude calls the `mcp__topics-list__topics` tool itself, for example when you say "tick the CSV export
+topic" or "put the login timeout on the topics list".
 
 ## Where the list lives
 
@@ -96,14 +124,36 @@ back only while the file is still exactly as the delete left it, so no later edi
 An editor that saves without such a check can still race an edit inside that short window. The panel
 picks up outside edits within 2 seconds.
 
-## Not in 0.1.0
+## Configuration
 
-- The handover integration is part of the session-handover plugin (then `handover`) from 0.2.0: `/handover` links the list
-  and offers unticked topics without an issue as follow-up issues, `/pickup` reports state changes. See
-  [Topics list](../session-handover/README.md#topics-list).
-- Branch links, moving entries, adding a sibling in place and a right-click menu row.
+One setting, **Extra forge hosts** (`forgeHosts`, empty by default): self-hosted GitHub Enterprise or
+GitLab hosts that the panel may ask for the state of issues and PRs, separated by spaces or commas. A
+listed host must have `github` or `gitlab` in its name; `github.com` and `gitlab.com` are always allowed.
+See [GitHub and GitLab](#github-and-gitlab).
+
+## Files it writes
+
+- `TOPICS.md` at the root of the main checkout, created with the first entry and never committed by the
+  plugin (see [Where the list lives](#where-the-list-lives)).
+- In the plugin's own store: the link keys that were auto-ticked, and the file text from before and
+  after the last delete or prune (for `/topics undo`).
+- The panel's saved view (which entries are unfolded), kept by Claude Code under the plugin's id.
+
+Ticking an entry never writes to GitHub or GitLab.
+
+## Limitations
+
+- The panel, the command and the tool need Claude Code 2.1.335 or later in the terminal or the desktop
+  app; the mod API is early access and may change between releases. Elsewhere only the
+  `/topics-list:show` skill works.
+- Not in this version: branch links, moving entries, adding a sibling in place and a right-click menu
+  row.
 - No button in the window's top-right corner: Claude Code offers no surface there. Use the panel,
   `/topics` or the right side of the desktop app where panes dock.
+- An editor that saves without a version check can still race an edit (see [Writes](#writes)).
+- The handover integration is part of the session-handover plugin (then `handover`) from 0.2.0, not of
+  this one: `/handover` links the list and offers unticked topics without an issue as follow-up issues,
+  `/pickup` reports state changes. See [Topics list](../session-handover/README.md#topics-list).
 
 ## Security
 
@@ -128,14 +178,7 @@ picks up outside edits within 2 seconds.
   prompt section lists at most 40 open topics. Tool messages that name an entry outside the fence
   (`ticked 2 "..."`) cap it at 80 characters and cannot open or close a code fence.
 
-## Requirements
-
-- Claude Code 2.1.335 or later, where hooks modules (mods) load: the terminal and the desktop app. The
-  mod API is early access and may change between releases. Elsewhere only the `/topics-list:show` skill loads.
-  An older Claude Code refuses the hooks module, and only the skill works there.
-- `git`. Optionally an authenticated `gh` or `glab` for link states.
-
-## Development
+## Tests
 
 ```bash
 node --test plugins/topics-list/tests/core.test.mjs
@@ -147,3 +190,7 @@ claude plugin validate --strict plugins/topics-list
 desktop surfaces, the tool's stale-path refusal, the version-checked write retry, delete with undo and
 its refusal after later edits, auto-tick (also under a lost write), the forge host allowlist and the
 change notes.
+
+## License
+
+MIT
