@@ -98,7 +98,7 @@ picks up outside edits within 2 seconds.
 
 ## Not in 0.1.0
 
-- The handover integration is part of the session-handover plugin from 0.2.0: `/handover` links the list
+- The handover integration is part of the session-handover plugin (then `handover`) from 0.2.0: `/handover` links the list
   and offers unticked topics without an issue as follow-up issues, `/pickup` reports state changes. See
   [Topics list](../session-handover/README.md#topics-list).
 - Branch links, moving entries, adding a sibling in place and a right-click menu row.

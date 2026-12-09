@@ -17,8 +17,9 @@ version `<version>` is tagged `<name>--v<version>`.
   `session-handover@tulgs61-plugins`. The skills keep their names and are invoked as
   `/session-handover:handover`, `/session-handover:pickup` and `/session-handover:fresh`; the hook's
   `/pickup` hint names the new prefix. The marketplace lists the old name under `renames`, so updating
-  it moves the enabled state and the `forgeHosts` setting to the new id. `HANDOVER.md`, `TOPICS.md` and
-  the `/fresh` marker are read and written as before.
+  it moves the enabled state and the `forgeHosts` setting to the new id. If the plugin is missing after
+  the update, run `claude plugin install session-handover@tulgs61-plugins`; the settings are kept.
+  `HANDOVER.md`, `TOPICS.md` and the `/fresh` marker are read and written as before.
 
 ### [0.2.0] - 2026-12-09
 
@@ -452,7 +453,8 @@ version `<version>` is tagged `<name>--v<version>`.
 - The plugin is renamed from `topics` to `topics-list`; install it as `topics-list@tulgs61-plugins`.
   The `/topics` command, the panel and `TOPICS.md` keep their names; the fallback skill is
   `/topics-list:show`. The marketplace lists the old name under `renames`, so updating it moves the
-  enabled state and the `forgeHosts` setting to the new id.
+  enabled state and the `forgeHosts` setting to the new id. If the plugin is missing after the update,
+  run `claude plugin install topics-list@tulgs61-plugins`; the settings are kept.
 - Claude Code derives the tool's name from the plugin id, so the tool is now `mcp__topics-list__topics`
   (was `mcp__topics__topics`); a permission rule written for the old name no longer matches. The
   panel's saved view is kept under the new id as well, so it forgets once which entries were unfolded.

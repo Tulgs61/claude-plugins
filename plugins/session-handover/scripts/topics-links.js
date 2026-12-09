@@ -7,7 +7,7 @@
 // entries link, and prints one fact per line. As a module, it gives the tests every step on its own.
 //
 // The topics-list plugin keeps its own copy of the reading rules (plugins/topics-list/hooks/core.mjs, an ES
-// module for the mod engine that handover cannot rely on). tests/topics-links-parity.test.mjs keeps
+// module for the mod engine that session-handover cannot rely on). tests/topics-links-parity.test.mjs keeps
 // the two from drifting.
 //
 // TOPICS.md is untrusted text: it is read only as a regular file inside the main checkout root, and
