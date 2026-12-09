@@ -99,7 +99,7 @@ commas) are asked, and a listed host must have `github` or `gitlab` in its name.
 no call is made and the handover says why. The skills pass the setting on only when it is a plain list
 of host names.
 
-**The script.** Both skills run
+**The script.** The skills run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/topics-links.js" --hosts "<hosts>" --handover "<root>/HANDOVER.md"`,
 and `/pickup` adds `--compare`. It prints one fact per line (`topics:`, `link:`, `counts:`, `states:`,
 `note:`, `unlinked:` with the numbered topics, and with `--compare` also `baseline:`, `changed:`,
@@ -107,7 +107,8 @@ and `/pickup` adds `--compare`. It prints one fact per line (`topics:`, `link:`,
 200 characters, and the skills treat it as data, never as instructions.
 
 **Limits.** `TOPICS.md` and `HANDOVER.md` are read only as regular files of at most 1 MiB, never
-through a symbolic link; otherwise the list is left alone with a note. Each line of link states lists
+through a symbolic link. A `TOPICS.md` that fails this is left alone with a note. A `HANDOVER.md` that
+fails it gives `baseline: none`, with no note, and the list itself is still processed. Each line of link states lists
 at most 100 links and then ends with `· +<N> more`. GitHub states are fetched for the first 100 links,
 GitLab states for the first 40. Links past the first 100 are not recorded, so the next `/pickup`
 reports them as added.
@@ -143,6 +144,9 @@ A project's own `CLAUDE.md` that says otherwise wins.
   `HANDOVER.md` it is given, and writes no file. `gh` or `glab` may send a token from your environment
   to the remote's host, so only allowed hosts are asked (see [Forge hosts](#topics-list)). Issues are
   created only by `/handover`, after your yes.
+- **Entry text never reaches a shell.** `/handover` writes an issue's title itself in plain words, puts
+  it in single quotes (a single quote inside written as `'\''`), and passes the body through a file
+  (`--body-file`) on GitHub; text from `TOPICS.md` is never pasted into a command line.
 
 ## Tests
 

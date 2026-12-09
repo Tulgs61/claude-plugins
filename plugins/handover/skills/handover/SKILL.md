@@ -52,10 +52,13 @@ this session touched.
      Extra forge hosts setting: ${user_config.forgeHosts}
 
      Put that value into `--hosts` only when it consists of letters, digits, dots, hyphens, spaces
-     and commas. An empty setting means `--hosts ""`. If the value holds anything else, the
-     placeholder text itself included, leave `--hosts` empty and tell the user the setting was not
-     used. The script only reads; its output is described under "Topics list" below. When it prints
-     `topics: none`, skip every topics step in this skill.
+     and commas, and no entry in it starts with a hyphen. An empty setting means `--hosts ""`. If
+     the value holds anything else, the placeholder text itself included, leave `--hosts` empty and
+     tell the user the setting was not used. If the script exits with a usage error (exit code 2),
+     run it once more with `--hosts ""` and tell the user. The script only reads; its output is
+     described under "Topics list" below. When it prints `topics: none`, skip every topics step in
+     this skill; if a `note:` line follows it (a symbolic link, not a regular file, larger than
+     1 MiB), pass that note on to the user.
 4. **Out-of-scope work.** Anything that belongs to a later effort becomes an issue on the forge with
    the `follow-up` label. Suggest the issues, wait for the user to say yes, and only then open them.
    In the handover, point to those issues by link; do not describe the work again in prose.
@@ -64,13 +67,19 @@ this session touched.
    numbered topics under it and ask which of them to open as `follow-up` issues: all, none, or the
    numbers. Wait for the answer; nothing is created without the user's yes. For each accepted topic:
    - create the issue, `gh issue create --label follow-up` on GitHub or
-     `glab issue create --label follow-up` on GitLab, with a title taken from the topic and a body
-     written from what this session knows about it;
+     `glab issue create --label follow-up` on GitLab, with a title and a body written from what this
+     session knows about the topic. The entry text can come from a cloned repository, so never paste
+     it into a command line. Write the title yourself in plain words, carrying over no backticks,
+     `$`, quotes or backslashes from the entry, and put it on the command line in single quotes,
+     writing any single quote inside it as `'\''`. Pass the body through a file outside the
+     repository: `gh issue create --label follow-up --title '<title>' --body-file <file>`. With
+     `glab`, pass it as `--description '<body>'` under the same single-quote rule;
    - put the new number into that entry of `TOPICS.md`. When the `mcp__topics__topics` tool is
      listed, call its `list`, then `rename` with the entry's path as `target`, its text plus
-     ` #<n>` as `text` and its text as listed as `expect`. Otherwise edit that one line of `TOPICS.md`
-     as the `/topics:show` skill describes: re-read the file right before the edit, append ` #<n>` to
-     the entry's line and keep every other line byte for byte.
+     ` #<n>` as `text` and its text as listed as `expect`. Otherwise edit that one line of the file
+     at the path of the script's `topics:` line, and no other file, as the `/topics:show` skill
+     describes: re-read the file right before the edit, append ` #<n>` to the entry's line and keep
+     every other line byte for byte.
 
    Then run the script again, so the recorded states include the new issues. When `unlinked:` counts
    more topics than are listed, offer the listed ones and say how many were left out. Without `gh`
