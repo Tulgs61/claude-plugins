@@ -2,6 +2,7 @@
 status: in-progress
 issue: "#39"
 branch: feature/topics-handover
+pr: "#40"
 ---
 # Plan: handover integrates the topics list (handover 0.2.0)
 
