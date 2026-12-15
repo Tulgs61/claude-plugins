@@ -116,7 +116,7 @@ test('the whole engine compiles as an async workflow body', () => {
 
 // Runs the engine against a fake helper: every ops command gets a canned JSON answer, implementers
 // take a few milliseconds, and the test records which implementers ran at the same time and which
-// agentType each role was started with. Ops agents are the calls without an agentType; implementer
+// agentType each role was started with. Ops agents are the calls with the relay agentType; implementer
 // contracts start with `TASK:`, every other typed call is the reviewer.
 async function runEngine(ledgerTasks, extraArgs = {}) {
   const run = new AsyncFunction('args', 'agent', 'phase', 'log', body);
@@ -144,7 +144,7 @@ async function runEngine(ledgerTasks, extraArgs = {}) {
   };
   const agent = async (prompt, opts) => {
     calls++;
-    if (opts.agentType !== undefined && /^TASK: /.test(prompt)) {
+    if ((opts.agentType !== undefined && opts.agentType !== 'tasks-ledger:relay') && /^TASK: /.test(prompt)) {
       agentTypes.implementer.add(opts.agentType);
       const id = prompt.match(/^TASK: (\S+)/)[1];
       for (const other of active) concurrent.push([other, id].sort().join('+'));
@@ -153,7 +153,7 @@ async function runEngine(ledgerTasks, extraArgs = {}) {
       active.delete(id);
       return 'done';
     }
-    if (opts.agentType !== undefined) {
+    if ((opts.agentType !== undefined && opts.agentType !== 'tasks-ledger:relay')) {
       agentTypes.reviewer.add(opts.agentType);
       return { verdict: 'verified', acceptance_met: true, scope_ok: true, constraints_ok: true, findings: [], evidence: 'ok' };
     }

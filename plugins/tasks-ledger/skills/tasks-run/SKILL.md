@@ -134,8 +134,8 @@ You rename nothing yourself.
 ## Agent types
 
 When the user asks for non-default agent types, record them in the ledger's top-level `agents`
-object: `implementer` for the implementer's agent type, `reviewer` for the reviewer's, each only when
-asked for (letters, digits, `_`, `-` and `:` only, at most 64 characters). Write the ledger with the
+object: `implementer` for the implementer's agent type, `reviewer` for the reviewer's, `relay` for the
+agent that runs the helper commands (`default` = the plain workflow subagent), each only when asked for (letters, digits, `_`, `-` and `:` only, at most 64 characters). Write the ledger with the
 Edit tool only before the run starts, never while a run is live, and only after reading the `.lock`
 again as under "Before a ledger edit"; the engine reads the object from
 the ledger on every start, so a resume needs nothing more. Passing `implementerAgent` or

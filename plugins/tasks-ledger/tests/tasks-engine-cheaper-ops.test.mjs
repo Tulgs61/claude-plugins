@@ -17,7 +17,7 @@ const task = (id, files = [`src/${id}/**`]) => ({
 const implementerPrompts = prompts => prompts.filter(p => /^TASK: /.test(p));
 const statusOf = (result, id) => result.results.filter(r => r.id === id).map(r => r.status);
 
-test('ops calls run on the small model at low effort; the last attempt inherits the session model', async () => {
+test('ops calls run on the small model at low effort; the last attempt runs on sonnet, never the session model', async () => {
   const { opsCalls } = await runEngine([task('T1')], {
     relay: (op, n, line) => (op === 'prepare' && n < 3 ? line.replace(/"sum":"[0-9a-f]{8}"/, '"sum":"00000000"') : line),
   });
@@ -25,9 +25,9 @@ test('ops calls run on the small model at low effort; the last attempt inherits 
   assert.equal(prepares.length, 3);
   assert.deepEqual([prepares[0].options.model, prepares[0].options.effort], ['haiku', 'low']);
   assert.deepEqual([prepares[1].options.model, prepares[1].options.effort], ['haiku', 'low']);
-  assert.equal(prepares[2].options.model, undefined);
+  assert.equal(prepares[2].options.model, 'sonnet');
   assert.equal(prepares[2].options.effort, undefined);
-  for (const c of opsCalls) assert.equal(c.options.agentType, undefined, `${c.op} uses the plain workflow agent`);
+  for (const c of opsCalls) assert.equal(c.options.agentType, 'tasks-ledger:relay', `${c.op} uses the relay agent`);
 });
 
 test('verify and merge run detached through ops-detach.js next to the helper; short commands do not', async () => {

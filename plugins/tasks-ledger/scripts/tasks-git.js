@@ -27,7 +27,7 @@ const INBOX_ID_RE = /^T[0-9]{1,9}$/;
 const TOPIC_RE = /^[a-z0-9][a-z0-9-]*$/;
 const RUN_ID_RE = /^[A-Za-z0-9-]{4,64}$/;
 const AGENT_NAME_RE = /^[A-Za-z0-9:_-]{1,64}$/;
-const AGENT_ROLES = ['implementer', 'reviewer'];
+const AGENT_ROLES = ['implementer', 'reviewer', 'relay'];
 const SETTABLE = ['blocked', 'done', 'in_progress', 'todo', 'verified'];
 const RUN_STATUSES = ['finished', 'running', 'stopped'];
 const LOCK_TTL_MS = 6 * 60 * 60 * 1000;
@@ -46,6 +46,8 @@ const PERMANENT_BRANCHES = ['main', 'master', 'develop', 'trunk'];
 // How many tasks the engine runs at once: the ledger's `maxParallel`, else the default.
 const DEFAULT_PARALLEL = 3;
 const MAX_PARALLEL = 16;
+// How many tasks run the verify command at once: the ledger's `verifyParallel`, else the default.
+const DEFAULT_VERIFY_PARALLEL = 1;
 
 // BEGIN glob-overlap
 // Conservative overlap test for `files` globs. Each pattern is reduced to its literal prefix (the
@@ -332,7 +334,7 @@ function agentsOf(L) {
   const a = L.agents;
   const valid = a && typeof a === 'object' && !Array.isArray(a)
     && Object.keys(a).every(k => AGENT_ROLES.includes(k) && typeof a[k] === 'string' && AGENT_NAME_RE.test(a[k]));
-  if (!valid) fail(`invalid agents in the ledger: expected an object with optional ${AGENT_ROLES.join(' and ')} matching ${AGENT_NAME_RE}`);
+  if (!valid) fail(`invalid agents in the ledger: expected an object with optional ${AGENT_ROLES.join(', ')} matching ${AGENT_NAME_RE}`);
   return a;
 }
 
@@ -347,6 +349,9 @@ function validateLedger(L) {
   }
   if (L.maxParallel !== undefined && !(Number.isInteger(L.maxParallel) && L.maxParallel >= 1 && L.maxParallel <= MAX_PARALLEL)) {
     fail(`invalid maxParallel ${JSON.stringify(L.maxParallel)}: expected an integer from 1 to ${MAX_PARALLEL}`);
+  }
+  if (L.verifyParallel !== undefined && !(Number.isInteger(L.verifyParallel) && L.verifyParallel >= 1 && L.verifyParallel <= MAX_PARALLEL)) {
+    fail(`invalid verifyParallel ${JSON.stringify(L.verifyParallel)}: expected an integer from 1 to ${MAX_PARALLEL}`);
   }
   if (L.removeWorktreeAfterMerge !== undefined && typeof L.removeWorktreeAfterMerge !== 'boolean') {
     fail(`invalid removeWorktreeAfterMerge ${JSON.stringify(L.removeWorktreeAfterMerge)}: expected true or false`);
@@ -1194,7 +1199,8 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
     }
 
     const maxParallel = ctx.L.maxParallel === undefined ? DEFAULT_PARALLEL : ctx.L.maxParallel;
-    return { added, agents, integration, maxParallel, prs: ctx.L.prs === true, root, start, tasks: listing(ctx.L), warnings };
+    const verifyParallel = ctx.L.verifyParallel === undefined ? DEFAULT_VERIFY_PARALLEL : ctx.L.verifyParallel;
+    return { added, agents, integration, maxParallel, verifyParallel, prs: ctx.L.prs === true, root, start, tasks: listing(ctx.L), warnings };
   } catch (e) {
     try {
       restoreLock(ctx, lock);

@@ -89,7 +89,7 @@ test('the schema pins the ledger shape from the spec', () => {
   assert.notEqual(SCHEMA.additionalProperties, false, 'extra top-level keys are allowed');
   const top = SCHEMA.properties;
   assert.deepEqual(Object.keys(top).sort(), [
-    'agents', 'baseBranch', 'checkTimeoutMin', 'goal', 'integrationBranch', 'maxParallel', 'prs', 'removeWorktreeAfterMerge', 'runStatus', 'setup', 'stopReason', 'suite', 'tasks', 'topic',
+    'agents', 'baseBranch', 'checkTimeoutMin', 'goal', 'integrationBranch', 'maxParallel', 'prs', 'removeWorktreeAfterMerge', 'runStatus', 'setup', 'stopReason', 'suite', 'tasks', 'topic', 'verifyParallel',
   ]);
   assert.deepEqual([...top.runStatus.enum].sort(), ['finished', 'planned', 'running', 'stopped']);
   assert.equal(top.topic.pattern, '^[a-z0-9][a-z0-9-]*$');
@@ -230,6 +230,19 @@ test('a task model and review model are haiku, sonnet or opus (rev 16)', () => {
   for (const m of ['haiku', 'sonnet', 'opus', null]) assertValid(withTask({ model: m, reviewModel: m }), `model ${m}`);
   assertInvalid(withTask({ model: 'gpt-4' }), 'enum', 'unknown model');
   assertInvalid(withTask({ reviewModel: 'Opus' }), 'enum', 'review model in the wrong case');
+});
+
+test('verifyParallel is an integer from 1 to 16', () => {
+  for (const n of [1, 2, 16]) assertValid({ ...good(), verifyParallel: n }, `verifyParallel ${n}`);
+  assertInvalid({ ...good(), verifyParallel: 0 }, 'below the minimum', 'verifyParallel 0');
+  assertInvalid({ ...good(), verifyParallel: 17 }, 'above the maximum', 'verifyParallel 17');
+  assertInvalid({ ...good(), verifyParallel: 1.5 }, 'expected integer', 'verifyParallel 1.5');
+});
+
+test('agents may name a relay type', () => {
+  assertValid({ ...good(), agents: { relay: 'tasks-ledger:relay' } }, 'relay agent');
+  assertValid({ ...good(), agents: { relay: 'default' } }, 'default relay');
+  assertInvalid({ ...good(), agents: { relay: 'bad name' } }, 'does not match', 'relay with a space');
 });
 
 test('maxParallel is an integer from 1 to 16 (rev 14)', () => {

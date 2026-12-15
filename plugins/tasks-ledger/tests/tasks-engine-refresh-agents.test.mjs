@@ -46,7 +46,7 @@ async function runEngine(ledgerTasks, opts = {}) {
   };
   const agent = async (prompt, options) => {
     calls++;
-    if (options.agentType !== undefined) {
+    if ((options.agentType !== undefined && options.agentType !== 'tasks-ledger:relay')) {
       const isImpl = /^TASK: /.test(prompt);
       const id = isImpl ? prompt.match(/^TASK: (\S+)/)[1] : prompt.match(/^Review task (\S+)/)[1];
       const role = isImpl ? 'impl' : 'review';

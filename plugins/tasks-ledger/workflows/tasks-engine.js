@@ -15,8 +15,18 @@ const RUN_ID = /^[A-Za-z0-9-]{4,64}$/;
 const TASK_ID = /^T[0-9]+$/;
 const OPS_ATTEMPTS = 3;
 // Ops agents only run one command and copy its answer line back, so they run on a small model at low
-// effort; the last attempt inherits the session model in case the small one keeps altering the copy.
+// effort; the last attempt runs on OPS_LAST_MODEL in case the small one keeps altering the copy.
 const OPS_MODEL = 'haiku';
+// The relay's agent type: a Bash-only plugin agent that starts with a fraction of the default workflow
+// subagent's context (9k against 40k tokens in a probe on 2026-12-15). `default` in the ledger's
+// `agents.relay` or in `args.relayAgent` selects the plain workflow subagent instead.
+const RELAY_AGENT = 'tasks-ledger:relay';
+const RELAY_DEFAULT = 'default';
+// The last relay attempt runs on this model instead of the small one, never on the session model.
+const OPS_LAST_MODEL = 'sonnet';
+// How many `verify` long ops run at once when the ledger does not say: each runs the project's whole
+// check, so parallel tasks verifying together multiply its CPU and memory use.
+const DEFAULT_VERIFY_PARALLEL = 1;
 // A task may name the model of its implementer (`model`) and reviewer (`reviewModel`); any other
 // value (the helper refuses one at load) leaves the agent definition's model.
 const TASK_MODELS = ['haiku', 'sonnet', 'opus'];
@@ -76,6 +86,13 @@ const runId = args.runId;
 // `undefined` when not given; the ledger's `agents` object then decides (after prepare).
 const implementerArg = checkAgentName('args', 'implementerAgent', args.implementerAgent, undefined);
 const reviewerArg = checkAgentName('args', 'reviewerAgent', args.reviewerAgent, undefined);
+const relayArg = checkAgentName('args', 'relayAgent', args.relayAgent, undefined);
+// The relay's agent type, or null for the plain workflow subagent. Until prepare has answered, only
+// `args.relayAgent` can change it; then the ledger's `agents.relay` applies when no argument was given.
+const relayTypeOf = name => (name === RELAY_DEFAULT ? null : name);
+let relayType = relayTypeOf(relayArg !== undefined ? relayArg : RELAY_AGENT);
+// Set once an unknown relay type made the run fall back to the plain workflow subagent; never undone.
+let relayFellBack = false;
 // A string names the run whose lock may be taken over; any other truthy value takes over any lock.
 if (typeof args.takeover === 'string' && !RUN_ID.test(args.takeover)) {
   throw new Error(`args.takeover must match ${RUN_ID.source}`);
@@ -264,12 +281,26 @@ async function runOps(command) {
   let altered = 0;
   for (let attempt = 1; attempt <= OPS_ATTEMPTS; attempt++) {
     let result;
+    const typed = relayType === null ? {} : { agentType: relayType };
+    // The plugin's relay and the plain subagent get the model per attempt; a custom relay type keeps the
+    // model and effort of its own definition.
+    const custom = relayType !== null && relayType !== RELAY_AGENT;
     try {
-      const small = attempt < OPS_ATTEMPTS ? { model: OPS_MODEL, effort: OPS_EFFORT } : {};
-      result = await agent(opsPrompt(command), { schema: OPS_SCHEMA, ...small });
+      const sized = custom ? {} : attempt < OPS_ATTEMPTS ? { model: OPS_MODEL, effort: OPS_EFFORT } : { model: OPS_LAST_MODEL };
+      result = await agent(opsPrompt(command), { schema: OPS_SCHEMA, ...typed, ...sized });
     } catch (error) {
+      const message = String((error && error.message) || error);
+      // An agent type this session does not know (an older plugin install, or a custom type that is
+      // gone): the run switches to the plain workflow subagent for good, and the attempt is repeated.
+      if (typed.agentType !== undefined && !relayFellBack && /agent type .* not found/i.test(message)) {
+        relayFellBack = true;
+        relayType = null;
+        log(`relay agent ${typed.agentType} is not available; using the default workflow subagent for this run`);
+        attempt--;
+        continue;
+      }
       result = null;
-      log(`helper call failed (${name}): ${error && error.message}`);
+      log(`helper call failed (${name}): ${message}`);
     }
     if (result != null) {
       const stdout = typeof result === 'string' ? result : result.stdout;
@@ -294,7 +325,25 @@ const opsLine = (subcommand, rest) => [subcommand, `"${ledgerPath}"`, ...rest].j
 
 function ops(subcommand, ...rest) {
   const command = opsLine(subcommand, rest);
-  return subcommand === 'verify' ? runOps(command) : serialised(() => runOps(command));
+  return subcommand === 'verify' ? limitedVerify(() => runOps(command)) : serialised(() => runOps(command));
+}
+
+// `verify` runs outside the serialised helper path, at most `verifyParallel` at once (the ledger's
+// value from prepare, else DEFAULT_VERIFY_PARALLEL). Waiting does not count as task work: like a
+// running verify, it starts no heartbeat, so no `sync` reaches the helper while only verify runs.
+let verifyParallel = DEFAULT_VERIFY_PARALLEL;
+let verifyRunning = 0;
+const verifyWaiters = [];
+async function limitedVerify(fn) {
+  while (verifyRunning >= verifyParallel) await new Promise(resolve => verifyWaiters.push(resolve));
+  verifyRunning++;
+  try {
+    return await fn();
+  } finally {
+    verifyRunning--;
+    const next = verifyWaiters.shift();
+    if (next) next();
+  }
 }
 
 // BEGIN glob-overlap
@@ -490,6 +539,7 @@ if (!prepared.ok) {
 
 // At most this many tasks run at once. An older helper's answer has no `maxParallel`: the default.
 const maxParallel = Number.isInteger(prepared.maxParallel) && prepared.maxParallel >= 1 ? prepared.maxParallel : 3;
+if (Number.isInteger(prepared.verifyParallel) && prepared.verifyParallel >= 1) verifyParallel = prepared.verifyParallel;
 
 const tasks = new Map(); // id -> ledger task, in ledger order
 const results = [];
@@ -561,6 +611,11 @@ try {
   reviewerType = reviewerArg !== undefined
     ? reviewerArg
     : checkAgentName('agents', 'reviewer', ledgerAgents.reviewer, reviewerType);
+  if (relayArg === undefined && !relayFellBack) {
+    relayType = relayTypeOf(checkAgentName('agents', 'relay', ledgerAgents.relay, RELAY_AGENT));
+  } else if (relayArg === undefined && ledgerAgents.relay != null) {
+    log(`the ledger's relay agent ${cut(String(ledgerAgents.relay), 64)} is ignored after the fallback to the default workflow subagent`);
+  }
 } catch (error) {
   agentsError = error.message;
 }

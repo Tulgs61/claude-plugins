@@ -92,6 +92,24 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.9.0] - 2026-12-15
+
+#### Added
+
+- A `tasks-ledger:relay` agent with only the Bash tool runs the helper commands of a run. It starts
+  with about 9k tokens of context instead of about 40k for the plain workflow subagent, which every
+  helper call (several per task) used before. The ledger's `agents.relay` or the workflow arg
+  `relayAgent` picks another type; `default` selects the plain subagent.
+- `verifyParallel` in the ledger: how many of the workflow's own verify runs of `.claude/verify.cmd`
+  run at once. It defaults to 1, so parallel tasks no longer each start the project's whole check at
+  the same time. A merge's combined check and the implementers' own runs are not counted.
+
+#### Changed
+
+- The third and last attempt of a helper call runs on `sonnet` instead of the session model.
+- A session that does not know the relay agent (an older install) falls back to the plain workflow
+  subagent for the rest of the run and logs it, without using up an attempt.
+
 ### [0.8.1] - 2026-12-09
 
 #### Changed

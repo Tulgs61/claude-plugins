@@ -49,7 +49,7 @@ test('amendment 7: the schema has the 18 task keys and the agents object', () =>
   const agents = SCHEMA.properties.agents;
   assert.equal(agents.type, 'object');
   assert.equal(agents.additionalProperties, false);
-  assert.deepEqual(Object.keys(agents.properties).sort(), ['implementer', 'reviewer']);
+  assert.deepEqual(Object.keys(agents.properties).sort(), ['implementer', 'relay', 'reviewer']);
   for (const k of ['implementer', 'reviewer']) {
     assert.equal(agents.properties[k].type, 'string');
     assert.equal(agents.properties[k].pattern, '^[A-Za-z0-9:_-]{1,64}$');
