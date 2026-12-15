@@ -159,6 +159,84 @@ test('spec 3: picks.jsonl, server.json and dotfiles are 404; no directory listin
   assert.equal((await request(port, { path: '/data.bin' })).headers['content-type'], 'application/octet-stream');
 });
 
+test('static assets of common mockup types get their content type, not octet-stream', async t => {
+  const { dir, port } = await servedLoop(t);
+  const types = {
+    'app.mjs': 'text/javascript; charset=utf-8',
+    'app.js.map': 'application/json; charset=utf-8',
+    'font.woff': 'font/woff',
+    'font.ttf': 'font/ttf',
+    'font.otf': 'font/otf',
+    'anim.gif': 'image/gif',
+    'favicon.ico': 'image/x-icon',
+    'photo.avif': 'image/avif',
+    'clip.mp4': 'video/mp4',
+    'clip.webm': 'video/webm',
+  };
+  for (const [name, type] of Object.entries(types)) {
+    fs.writeFileSync(path.join(dir, name), 'x');
+    const res = await request(port, { path: `/${name}` });
+    assert.equal(res.status, 200, name);
+    assert.equal(res.headers['content-type'], type, name);
+  }
+});
+
+// Runs loop-client.js against a fake browser: `rounds` answers each /__round fetch in turn (a string,
+// or null for a failed fetch); picks answer 204.
+async function fakeClient(rounds) {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const source = readFileSync(fileURLToPath(new URL('../scripts/loop-client.js', import.meta.url)), 'utf8');
+  const state = { reloads: 0, picks: [], messages: [], intervals: [] };
+  const overlay = { style: {}, setAttribute() {}, set textContent(v) { state.messages.push(v); } };
+  const env = {
+    window: {},
+    document: { createElement: () => overlay, body: { appendChild() {} } },
+    location: { reload: () => state.reloads++ },
+    setTimeout: fn => fn(),
+    clearTimeout() {},
+    setInterval: fn => state.intervals.push(fn),
+    fetch: async (url, opts = {}) => {
+      if (url === '/__round') {
+        const r = rounds.length ? rounds.shift() : null;
+        if (r === null) throw new Error('down');
+        return { ok: true, status: 200, text: async () => r };
+      }
+      state.picks.push(url);
+      return { ok: true, status: 204 };
+    },
+  };
+  new Function(...Object.keys(env), source)(...Object.values(env));
+  await new Promise(r => setImmediate(r));
+  return { state, pick: env.window.pick };
+}
+
+test('client: a page whose round was unknown reloads on a pick instead of guessing the round', async () => {
+  const { state, pick } = await fakeClient([null, '2']);
+  await pick('r1-a');
+  assert.deepEqual(state.picks, [], 'no pick was sent for a guessed round');
+  assert.equal(state.reloads, 1);
+  assert.match(state.messages.at(-1), /page reloaded — click again/);
+});
+
+test('client: a page that knows its round sends the pick with it', async () => {
+  const { state, pick } = await fakeClient(['3']);
+  await pick('r3-b', 'note');
+  assert.deepEqual(state.picks, ['/__pick/r3-b?round=3&note=note']);
+  assert.match(state.messages.at(-1), /sent: r3-b/);
+});
+
+test('client: five failed round polls in a row say the server stopped, once', async () => {
+  const { state } = await fakeClient(['1']);
+  assert.equal(state.intervals.length, 1);
+  for (let i = 0; i < 7; i++) {
+    await state.intervals[0]();
+    await new Promise(r => setImmediate(r));
+  }
+  assert.equal(state.messages.filter(m => /server stopped — tell Claude in chat/.test(m)).length, 1);
+  assert.equal(state.reloads, 0);
+});
+
 test('spec 4: a wrong Host is 403', async t => {
   const { port } = await servedLoop(t);
   for (const host of ['evil.example', `evil.example:${port}`, `127.0.0.1:${port + 1}`, '127.0.0.1', `0.0.0.0:${port}`]) {

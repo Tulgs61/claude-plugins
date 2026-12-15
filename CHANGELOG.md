@@ -458,6 +458,17 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## mockup-loop
 
+### [0.2.1] - 2026-12-15
+
+#### Fixed
+
+- The local server sends the right content type for `.mjs`, source maps, `.woff`, `.ttf`, `.otf`,
+  `.gif`, `.ico`, `.avif`, `.mp4` and `.webm`. Before, they went out as `application/octet-stream`
+  with `nosniff`, so ES modules and these fonts did not load in a mockup.
+- A page that could not read its round when it loaded no longer fails every click until it is
+  reloaded by hand: a click reloads it, and the next click counts.
+- After five failed round checks in a row, the page says the server stopped and to tell Claude.
+
 ### [0.2.0] - 2026-12-15
 
 #### Added
