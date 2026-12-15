@@ -48,6 +48,7 @@
     polling = true;
     setInterval(function () {
       readRound().then(function (current) {
+        if (failedPolls >= MAX_FAILED_POLLS && overlay) overlay.style.display = 'none';
         failedPolls = 0;
         if (current !== round) location.reload();
       }).catch(function () {
@@ -90,5 +91,13 @@
 
   window.pick = pick;
 
-  loadedRound.then(startPolling).catch(function () { /* no round known: pick() reloads or reports */ });
+  loadedRound.then(startPolling).catch(function () {
+    // No round known: reload as soon as the server answers, so the page learns its round.
+    var waiting = setInterval(function () {
+      readRound().then(function () {
+        clearInterval(waiting);
+        location.reload();
+      }).catch(function () { /* still down: a click reports it */ });
+    }, POLL_MS);
+  });
 })();
