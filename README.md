@@ -8,7 +8,7 @@ repository.
 |---|---|
 | [`session-handover`](plugins/session-handover/README.md) | Session continuity. `/handover` writes one `HANDOVER.md` per repository (merged in place, with branch, SHA, PR and CI state), `/pickup` continues from it after a drift check, and `/fresh <next prompt>` clears the context and carries the next prompt across `/clear`. With a `TOPICS.md` topics list, `/handover` links it with the state of its issues and PRs and offers topics without an issue as follow-ups, and `/pickup` reports which of those states changed. A SessionStart hook re-injects the handover after `/fresh` and asks Claude to re-read the active plan and task ledger after compaction or resume. |
 | [`tasks-ledger`](plugins/tasks-ledger/README.md) | Runs a list of tasks as a delegated, reviewed workflow. `/tasks-run` plans a JSON task ledger (acceptance, proof, file ownership, dependencies, budget), then the `tasks-engine` workflow starts one implementer per task in its own git worktree, an independent reviewer per task, dependency-ordered local merges and, only if you asked, one draft PR per task. Two hooks block implementer dispatches without proof and budget and send Claude back to work when the project's verify command fails at the end of a turn. |
-| [`mockup-loop`](plugins/mockup-loop/README.md) | Pick UI variants by clicking. `/mockup-loop:click-loop` renders 2-4 variants side by side in one local page served on `127.0.0.1`, you click the one that fits, Claude builds the next round from your pick and the page reloads itself, until the design fits and is implemented 1:1. A small Node CLI serves the page, records picks and wakes Claude through a background waiter. No hooks. |
+| [`mockup-loop`](plugins/mockup-loop/README.md) | Pick UI variants by clicking. `/mockup-loop:click-loop` shows 2-4 variants side by side, inline in the chat, as a private artifact for larger mockups, or in a local page on `127.0.0.1` when neither is available. You click the one that fits, Claude builds the next round from your pick, until the design fits and is implemented 1:1. For the local page, a small Node CLI serves it, records picks and wakes Claude through a background waiter. No hooks. |
 | [`topics-list`](plugins/topics-list/README.md) | A topics list per repository that you and Claude both keep. `TOPICS.md` holds topics, features and steps as a nested checklist; a side panel (`/topics`) folds, ticks, adds and deletes entries, Claude edits it through a tool, issue and PR numbers show their live GitHub or GitLab state, and an entry ticks itself once its PRs are merged. A hooks module (mod); needs Claude Code 2.1.335 or later. |
 
 The plugins are independent; install any of them. Each plugin README has the full reference.
@@ -122,8 +122,9 @@ organisation.
   Claude Code loads workflow scripts from a plugin's `workflows/` directory, so `tasks-engine` ships with
   the plugin. Planning (`tasks-plan`), `dispatch` and the hooks work without workflows. See
   [tasks-ledger requirements](plugins/tasks-ledger/README.md#requirements).
-- For `mockup-loop`: a browser on the same machine as Claude Code, since the mockup page is served on
-  `127.0.0.1` only. See [mockup-loop requirements](plugins/mockup-loop/README.md#requirements).
+- For `mockup-loop`'s local loop: a browser on the same machine as Claude Code, since the mockup page is
+  served on `127.0.0.1` only. In the Claude desktop app it shows variants inline or as an artifact
+  instead. See [mockup-loop requirements](plugins/mockup-loop/README.md#requirements).
 - For `topics-list`: Claude Code 2.1.335 or later in the terminal or the desktop app, where hooks
   modules (mods) load. The mod API is early access. Elsewhere only its `/topics-list:show` skill loads.
   See [topics-list requirements](plugins/topics-list/README.md#requirements).
@@ -220,7 +221,9 @@ only when it is a regular file owned by you and not group- or world-writable. Se
   draft PRs and never merges them.
 - The workflow's agents run under your normal permission rules. The main checkout is never switched; task
   work happens in `.claude/worktrees/<topic>-*`.
-- **`mockup-loop` runs a local HTTP server** while a loop is active, started by its skill in the Bash
+- **`mockup-loop` uploads only when you agree, and serves only locally.** Inline widgets and artifacts run
+  nothing on your machine; an artifact uploads the mockup to your claude.ai account, private to you, after
+  Claude asks. It runs a local HTTP server while a local loop is active, started by its skill in the Bash
   tool's background mode. It binds `127.0.0.1` only, answers only requests whose `Host` is
   `127.0.0.1:<port>` or `localhost:<port>` (DNS-rebinding guard), accepts picks only by `POST` and rejects
   them from a foreign `Origin`, serves only files inside its loop directory (never `picks.jsonl`, `server.json`
