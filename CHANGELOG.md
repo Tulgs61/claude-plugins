@@ -9,6 +9,21 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.2] - 2026-12-15
+
+#### Fixed
+
+- After `/fresh` and `/clear`, a `HANDOVER.md` that cannot be read no longer ends in silence: the
+  session is told the handover was not loaded and to run `/pickup`.
+- The `## Topics` facts stop asking GitLab after 30 seconds per run and say how many links were left
+  out. A missing `gh` or `glab` and a timeout are now told apart.
+
+#### Changed
+
+- `/fresh` checks that the marker belongs to the handover it just wrote inside the script
+  (`fresh-marker.js --handover <file>`, by file identity), instead of having Claude compose a
+  quoted `test -ef` command. A different file arms nothing and exits 3.
+
 ### [0.3.1] - 2026-12-09
 
 #### Changed

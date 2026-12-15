@@ -48,27 +48,21 @@ or setting the marker. Read and write files by their absolute paths instead.
    it may arm the marker for a different repository.
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/fresh-marker.js"
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/fresh-marker.js" --handover '<HANDOVER.md written in step 2>'
    ```
 
-   The script arms the marker for the repository root containing its working directory, keyed to that
-   root with symlinks resolved, so the hook finds it whichever spelling the cleared session uses. On
-   success it prints `fresh marker armed for <root> (<marker path>)`.
+   Put the path in single quotes, and write each single quote inside it as `'\''` (so `/a/it's`
+   becomes `'/a/it'\''s'`).
 
-   **Check that the marker belongs to this handover.** The root in the success line may be spelled
-   differently from the root in step 2 (a symlink, other letter case, other separators), so never
-   compare the two as strings. Compare files by identity instead:
+   The script finds the repository root containing its working directory and checks that the root's
+   `HANDOVER.md` is the very file you wrote, by identity, so a different spelling of the same root (a
+   symlink, other letter case, other separators) still matches; never compare paths as strings
+   yourself. Only then does it arm the marker, keyed to the root with symlinks resolved, and print
+   `fresh marker armed for <root> (<marker path>)`. When the file is a different one, it arms nothing
+   and exits 3.
 
-   ```bash
-   test '<root from the success line>/HANDOVER.md' -ef '<HANDOVER.md written in step 2>' && echo same-file
-   ```
-
-   Put every path into that command in single quotes, and write each single quote inside a path as
-   `'\''` (so `/a/it's` becomes `'/a/it'\''s'`).
-
-   The arm succeeded only when the script exited 0, printed the success line, and the check printed
-   `same-file`. Anything else is a failed arm: a non-zero exit, no success line, a check that fails, or
-   a check you cannot run. In that case tell the user the marker was not set for the `HANDOVER.md`
+   The arm succeeded only when the script exited 0 and printed the success line. Anything else is a
+   failed arm. In that case tell the user the marker was not set for the `HANDOVER.md`
    you just wrote, pass on the script's output, and explain that the handover will not load by itself
    after the clear: they should run `/clear` and then continue with `/pickup`. Give only this
    fallback and stop; skip step 4.

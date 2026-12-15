@@ -9,7 +9,7 @@
       "name": "session-handover",
       "source": "./plugins/session-handover",
       "description": "Carries work across Claude Code sessions through one HANDOVER.md per repository. /handover writes it, /pickup continues from it after a drift check, /fresh carries your next prompt across /clear, and a SessionStart hook re-injects it after /fresh.",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "category": "productivity",
       "tags": [
         "handover",

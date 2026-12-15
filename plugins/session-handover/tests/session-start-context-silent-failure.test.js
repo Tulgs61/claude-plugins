@@ -113,3 +113,26 @@ test('amendment 5: hooks.json uses the exec form with a 10 second timeout', () =
   assert.deepEqual(h.args, ['${CLAUDE_PLUGIN_ROOT}/hooks/session-start-context.js']);
   assert.equal(h.timeout, 10);
 });
+
+// --- session-handover 0.3.2: the /fresh handover cannot be read after the marker was consumed ---
+
+test('an unreadable /fresh handover is reported with the /pickup hint, not dropped in silence', {
+  skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'needs POSIX permissions and a non-root user',
+}, () => {
+  const { repo, env } = sandbox();
+  const handover = path.join(repo, 'HANDOVER.md');
+  fs.writeFileSync(handover, '# H\n\n## Next action\nGO\n');
+  const armed = spawnSync(process.execPath, [path.join(PLUGIN, 'scripts', 'fresh-marker.js'), repo], { env, encoding: 'utf8' });
+  assert.equal(armed.status, 0, armed.stderr);
+  fs.chmodSync(handover, 0o000);
+  try {
+    const r = runHook(env, JSON.stringify({ source: 'clear', cwd: repo }));
+    assert.equal(r.status, 0, r.stderr);
+    const ctx = context(r.stdout);
+    assert.match(ctx, /could not be read \(EACCES\)/);
+    assert.match(ctx, /Run \/pickup/);
+    assert.doesNotMatch(ctx, /GO/);
+  } finally {
+    fs.chmodSync(handover, 0o644);
+  }
+});

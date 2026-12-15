@@ -343,15 +343,21 @@ function buildContext(input) {
   const root = fm.findRoot(cwd);
   const handover = path.join(root, HANDOVER_FILE);
 
+  const parts = [];
   if (source === 'clear') {
     const marker = findFreshMarker(root);
     if (marker && isFile(handover)) {
-      const text = fs.readFileSync(handover, 'utf8');
-      return freshContext(handover, text);
+      // The single-use marker is already consumed: a failed read must not end in silence.
+      let text = null;
+      try {
+        text = fs.readFileSync(handover, 'utf8');
+      } catch (err) {
+        parts.push(`The /fresh handover at ${handover} could not be read (${(err && err.code) || 'read error'}), so it was not loaded.`);
+      }
+      if (text !== null) return freshContext(handover, text);
     }
   }
 
-  const parts = [];
   if (source === 'compact' || source === 'resume') {
     const line = reminderLine(root);
     if (line) parts.push(line);
