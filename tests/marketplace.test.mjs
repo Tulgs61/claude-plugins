@@ -327,3 +327,12 @@ test('verify.mjs: worktree leaks.txt wins over the main checkout', t => {
   assert.doesNotMatch(r.stderr, /a\.txt:2/, 'the main checkout pattern is not used');
   assert.equal(r.stderr.split('\n').filter(l => /leak \(/.test(l)).length, 1);
 });
+
+test('verify.mjs: plugin validation runs only in a marketplace repository, and --no-validate skips it', t => {
+  const plain = scratchRepo(t, { 'a.txt': 'ok\n' });
+  assert.doesNotMatch(verifyIn(plain).stdout, /plugin validation|plugins validated/, 'no marketplace, no validation');
+  const market = scratchRepo(t, { '.claude-plugin/marketplace.json': '{"name":"x","owner":{"name":"o"},"plugins":[]}' });
+  const r = run(process.execPath, [path.join('scripts', 'verify.mjs'), '--no-validate'], market);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /plugin validation|plugins validated/);
+});

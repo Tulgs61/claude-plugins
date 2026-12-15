@@ -34,8 +34,11 @@ claude plugin test plugins/topics-list
 syntax of every JavaScript file, and runs all `*.test.js`, `*.test.mjs` and `*.test.cjs` files with
 `node --test`. It exits 0 when the repository is clean and prints every problem it finds otherwise.
 `node scripts/verify.mjs --only <dir>` runs only the tests under `<dir>`; the other checks still cover
-every file. A hooks module's `*.test.tsx` files run with `claude plugin test <plugin dir>` instead, which
-CI runs too.
+every file. When a Claude Code CLI 2.1.335 or later is found (`claude` on `PATH`, else the newest CLI
+bundled with the desktop app on macOS), it also runs what CI's "validate plugins" job runs:
+`claude plugin validate --strict` for the marketplace and every plugin, and `claude plugin test` for a
+plugin with a hooks module (its `*.test.tsx` files). Without such a CLI it says so and skips them;
+`--no-validate` skips them on purpose. Run it before every push, so CI is not the first place a check runs.
 
 ### Optional leak patterns
 
