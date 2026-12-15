@@ -35,6 +35,7 @@ const GUARD_ABANDON_MS = 10 * 60 * 1000;
 const GUARD_WAIT_MAX_MS = 30 * 1000;
 const TAKEOVER_SETTLE_MS = 1500;
 const DEFAULT_CHECK_TIMEOUT_MIN = 30;
+const FETCH_TIMEOUT_MS = 60 * 1000;
 const EVIDENCE_MAX = 4000;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 const OPEN_NOFOLLOW = fs.constants.O_NOFOLLOW || 0;
@@ -168,10 +169,15 @@ function exitCode(r) {
   return r.signal ? `signal ${r.signal}` : 'unknown';
 }
 
-// Runs a shell check in bash inside `cwd`.
+// Runs a shell check in bash inside `cwd`. bash is found as the verify gate finds it (findProgram of
+// verify-consent.js): by absolute path on PATH, never from the checkout's own directories and never the
+// WSL launcher in System32; on Windows Git for Windows' bash when no other is on PATH.
 function shellCheck(L, command, cwd) {
   const minutes = Number(L.checkTimeoutMin) > 0 ? Number(L.checkTimeoutMin) : DEFAULT_CHECK_TIMEOUT_MIN;
-  const r = run('bash', ['-c', command], cwd, { timeout: Math.max(1, Math.round(minutes * 60 * 1000)) });
+  const { findProgram, untrustedDirs } = require(path.join(__dirname, 'verify-consent.js'));
+  const bash = findProgram('bash', untrustedDirs(cwd));
+  if (bash === null) return { ok: false, code: 'no bash', tail: 'bash was not found on PATH (the WSL launcher in System32 and the checkout\'s own directories do not count)' };
+  const r = run(bash, ['-c', command], cwd, { timeout: Math.max(1, Math.round(minutes * 60 * 1000)) });
   const output = r.stdout + r.stderr + (r.error && r.error.code === 'ETIMEDOUT' ? `\n(timed out after ${minutes} min)` : '');
   return { ok: r.status === 0, code: exitCode(r), tail: tail(output) };
 }
@@ -213,6 +219,23 @@ function realOrSelf(p) {
       rest.unshift(path.basename(head));
       head = up;
     }
+  }
+}
+
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+// Before `git worktree add` of `branch` (null for a detached one) at `target`: drops the registration
+// of a worktree whose directory is missing and that would make the add fail, because it is registered
+// at `target` or holds `branch`. Nothing else is touched. A blanket `git worktree prune` would also drop
+// every other worktree whose directory cannot be seen right now, such as one on an unmounted volume,
+// and with it git's record that its branch is checked out there. A locked registration stays: git
+// refuses to remove it without a second --force, and the add then fails with git's own message.
+function dropStaleRegistration(root, target, branch) {
+  const want = realOrSelf(target);
+  for (const w of worktrees(root).slice(1)) {
+    if (fs.existsSync(w.path)) continue;
+    if (!samePath(realOrSelf(w.path), want) && !(branch && w.branch === branch)) continue;
+    git(root, 'worktree', 'remove', '--force', w.path);
   }
 }
 
@@ -580,14 +603,17 @@ function guardOwner(text) {
   }
 }
 
-// True only when asking for the process reports that no such process exists.
-const processGone = pid => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
+// What asking for process `pid` (signal 0) reports: 'alive' when it exists (also when it belongs to
+// another user, EPERM), 'gone' only when no such process exists (ESRCH), and 'unknown' for a pid that is
+// no positive integer or any other answer.
+const processState = pid => {
+  if (!Number.isInteger(pid) || pid <= 0) return 'unknown';
   try {
     process.kill(pid, 0);
-    return false;
+    return 'alive';
   } catch (e) {
-    return errCode(e) === 'ESRCH';
+    const code = errCode(e);
+    return code === 'EPERM' ? 'alive' : code === 'ESRCH' ? 'gone' : 'unknown';
   }
 };
 
@@ -601,7 +627,7 @@ function guardAbandoned(text, mtimeMs) {
   const owner = text ? guardOwner(text) : null;
   if (!owner || owner.host !== os.hostname()) return false;
   if (Number.isFinite(owner.at) && now - owner.at > GUARD_ABANDON_MS) return true;
-  return processGone(owner.pid);
+  return processState(owner.pid) === 'gone';
 }
 
 // Removes a guard left behind by a crashed caller. Its content and age are read from one open
@@ -710,16 +736,6 @@ function withLockGuard(ctx, fn) {
   }
 }
 
-const processAlive = pid => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return errCode(e) === 'EPERM';
-  }
-};
-
 // Takes the lock under the guard. A live foreign lock is refused unless `takeover` is given.
 // `takeover` replaces the lock of a run, not one a concurrent prepare has just taken: it refuses a
 // lock whose prepare is still running and, without `heldRunId`, a lock written since this call
@@ -746,7 +762,7 @@ function acquireLock(ctx, runId, takeover, heldRunId) {
     if (tookOver) {
       const at = Number(held.at);
       const sinceStart = heldRunId === undefined && at >= ctx.startedAt && at <= Date.now();
-      const preparing = held.preparing === true && processAlive(held.pid);
+      const preparing = held.preparing === true && processState(held.pid) === 'alive';
       if (!takeover || sinceStart || preparing) lockedFailure(held);
     }
     // A lock whose bytes cannot be read is moved aside whole, so a failed prepare can put it back.
@@ -1148,16 +1164,21 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
     }
 
     if (git(root, 'remote', 'get-url', 'origin').status === 0) {
-      const f = git(root, 'fetch', '-q', 'origin');
-      if (f.status !== 0) warnings.push(`git fetch origin failed: ${(f.stderr || f.stdout).trim()}`);
+      // A fetch that hangs (an unreachable host, a prompt nobody answers) is given up after
+      // FETCH_TIMEOUT_MS and warned about like a failed one; the run starts from the local refs.
+      const f = run('git', ['fetch', '-q', 'origin'], root, { timeout: FETCH_TIMEOUT_MS });
+      if (f.status !== 0) {
+        const why = f.error && f.error.code === 'ETIMEDOUT' ? `timed out after ${FETCH_TIMEOUT_MS / 1000} s` : (f.stderr || f.stdout || `exit ${exitCode(f)}`).trim();
+        warnings.push(`git fetch origin failed: ${why}`);
+      }
     }
 
     const start = resolveStartRef(ctx);
     const intBranch = integrationBranchName(ctx);
     let integration = worktreeOfBranch(root, intBranch);
     if (!integration) {
-      gitOk(root, 'worktree', 'prune');
       integration = integrationPath(ctx);
+      dropStaleRegistration(root, integration, intBranch);
       if (hasBranch(root, intBranch)) gitOk(root, 'worktree', 'add', '-q', integration, intBranch);
       else gitOk(root, 'worktree', 'add', '-q', '-b', intBranch, integration, start);
     }
@@ -1234,7 +1255,7 @@ function createCombinedBase(ctx, t) {
   const { root } = ctx;
   const deps = depsOf(t);
   const tmp = taskPath(ctx, `${t.id}-base`);
-  gitOk(root, 'worktree', 'prune');
+  dropStaleRegistration(root, tmp, null);
   gitOk(root, 'worktree', 'add', '-q', '--detach', tmp, taskBranch(ctx, deps[0]));
   try {
     for (const dep of deps.slice(1)) {
@@ -1247,7 +1268,6 @@ function createCombinedBase(ctx, t) {
     gitOk(tmp, 'branch', combinedBase(ctx, t.id), 'HEAD');
   } finally {
     git(root, 'worktree', 'remove', '--force', tmp);
-    git(root, 'worktree', 'prune');
   }
 }
 
@@ -1264,8 +1284,8 @@ function opWorktree(ctx, [id]) {
   const base = baseOf(ctx, t);
   let worktree = worktreeOfBranch(root, branch);
   if (!worktree) {
-    gitOk(root, 'worktree', 'prune');
     worktree = taskPath(ctx, id);
+    dropStaleRegistration(root, worktree, branch);
     if (hasBranch(root, branch)) {
       gitOk(root, 'worktree', 'add', '-q', worktree, branch);
     } else {
@@ -1401,7 +1421,7 @@ function withMergeLock(integration, fn) {
     // A lock from before the machine last booted is dead whatever process now has its pid.
     const bootedAt = Date.now() - os.uptime() * 1000;
     const at = Number(holder && holder.at);
-    const live = holder && at > bootedAt && Date.now() - at < LOCK_TTL_MS && processAlive(holder.pid);
+    const live = holder && at > bootedAt && Date.now() - at < LOCK_TTL_MS && processState(holder.pid) === 'alive';
     if (live) fail(`another merge is running in ${integration} (pid ${holder.pid}); try again when it has finished`, { locked: true });
     fs.rmSync(mergeLockFile, { force: true });
     take();

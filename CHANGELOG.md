@@ -107,6 +107,25 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.9.1] - 2026-12-15
+
+#### Fixed
+
+- Creating a run's worktrees no longer runs `git worktree prune`, which also dropped the registration of
+  every other worktree whose folder could not be seen at that moment, such as one on an unmounted
+  volume (#33). Only the one stale registration that would block the new worktree is removed: one whose
+  folder is gone and that is registered at the same path or holds the same branch.
+- `prepare` gives up a `git fetch origin` that still hangs after 60 seconds and warns, as on a failed
+  fetch, instead of waiting indefinitely.
+- Two `verify` or `merge` starts at the same moment no longer both run the command: the heartbeat is
+  created exclusively. A stale heartbeat is taken over; a fresh one is never removed.
+- On Windows, bash for `.claude/verify.cmd`, `setup` and the ledger's checks is no longer the WSL
+  launcher in `System32`. Git for Windows' bash is used, also when only Git's `cmd` folder is on `PATH`.
+  The helper now finds bash the way the verify gate does, by absolute path and never from the
+  repository.
+- The verify gate removes its own state files that were not written for 7 days, so the temp directory no
+  longer collects one file per session and project.
+
 ### [0.9.0] - 2026-12-15
 
 #### Added

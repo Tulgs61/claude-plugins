@@ -260,27 +260,68 @@ function isWithin(p, dir) {
   return rel === '' || (!path.isAbsolute(rel) && rel.split(path.sep)[0] !== '..');
 }
 
+// The value of environment variable `name`, looked up without regard to case (Windows names are not
+// case-sensitive), or ''.
+function envValue(env, name) {
+  const key = Object.keys(env).find(k => k.toUpperCase() === name.toUpperCase());
+  return key && typeof env[key] === 'string' ? env[key] : '';
+}
+
+// The directories of the WSL launcher: <SystemRoot>\System32 and the Sysnative and SysWOW64 views of it.
+// The bash.exe there starts a Linux distribution with its own paths, not a shell for this checkout.
+function wslLauncherDirs(env) {
+  const root = envValue(env, 'SystemRoot') || envValue(env, 'windir');
+  return root && path.isAbsolute(root) ? ['System32', 'Sysnative', 'SysWOW64'].map(d => path.join(root, d)) : [];
+}
+
+// Where Git for Windows keeps bash.exe when only its cmd directory is on PATH (the installer's default):
+// <Git>\bin\bash.exe, for <Git> found from git.exe on PATH (<Git>\cmd, <Git>\bin or <Git>\mingw64\bin)
+// and the default install folders.
+function gitForWindowsBashes(exclude, env) {
+  const roots = [];
+  const git = findProgram('git', exclude, env);
+  if (git !== null) {
+    const dir = path.dirname(git);
+    roots.push(path.dirname(dir), path.dirname(path.dirname(dir)));
+  }
+  for (const name of ['ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)']) {
+    const v = envValue(env, name);
+    if (v && path.isAbsolute(v)) roots.push(path.join(v, 'Git'));
+  }
+  const local = envValue(env, 'LOCALAPPDATA');
+  if (local && path.isAbsolute(local)) roots.push(path.join(local, 'Programs', 'Git'));
+  return roots.map(r => path.join(r, 'bin', 'bash.exe'));
+}
+
 // The absolute path of the program `name`, searched on PATH while skipping empty and relative entries and
 // every entry at or inside one of `exclude` (the repository's own directories), or null. A program is
 // never started by bare name, so neither PATH nor the working directory can pick one from the repository.
+// For bash, the WSL launcher's directories are skipped as well, and on Windows Git for Windows' bash.exe
+// is taken from its install folder when no other bash is on PATH.
 function findProgram(name, exclude = [], env = process.env) {
   const key = POSIX ? 'PATH' : Object.keys(env).find(k => k.toUpperCase() === 'PATH');
   const entries = (key && env[key] ? env[key] : '').split(path.delimiter);
   const exts = POSIX ? [''] : ['', ...(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)];
   const inside = p => exclude.some(d => isWithin(p, d) || isWithin(realPath(p), d));
+  const launcher = name === 'bash' ? wslLauncherDirs(env) : [];
+  const isLauncherDir = p => launcher.some(d => path.relative(d, p) === '' || path.relative(d, realPath(p)) === '');
+  const usable = candidate => {
+    try {
+      if (!fs.statSync(candidate).isFile()) return false;
+      fs.accessSync(candidate, fs.constants.X_OK);
+    } catch {
+      return false;
+    }
+    return !inside(candidate) && !isLauncherDir(path.dirname(candidate)) && !isLauncherDir(path.dirname(realPath(candidate)));
+  };
   for (const entry of entries) {
-    if (entry === '' || !path.isAbsolute(entry) || inside(entry)) continue;
+    if (entry === '' || !path.isAbsolute(entry) || inside(entry) || isLauncherDir(entry)) continue;
     for (const ext of exts) {
       const candidate = path.join(entry, name + ext);
-      try {
-        if (!fs.statSync(candidate).isFile()) continue;
-        fs.accessSync(candidate, fs.constants.X_OK);
-      } catch {
-        continue;
-      }
-      if (!inside(candidate)) return candidate;
+      if (usable(candidate)) return candidate;
     }
   }
+  if (name === 'bash' && !POSIX) return gitForWindowsBashes(exclude, env).find(usable) || null;
   return null;
 }
 
@@ -637,6 +678,7 @@ function main(args) {
 
 module.exports = {
   CONTROL_CHARS, dirProblem, isFullyQualified, storeSelection, storeFile, openTerminal, powerShellQuote, readStore, shownPath, findProgram, untrustedDirs, repoIdentity, checkDir, commandHash, isApproved,
+  currentUid, findGitRoot, isTrusted,
   approve, revoke, list,
 };
 

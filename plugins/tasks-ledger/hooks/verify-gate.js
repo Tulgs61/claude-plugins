@@ -35,6 +35,19 @@ const POSIX = process.platform !== 'win32';
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const CONSENT_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'verify-consent.js');
+// State files not written for this long belong to sessions that ended; a stop removes them.
+const STATE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const STATE_NAME_RE = /^claude-verify-.*\.json$/;
+
+// The consent script, loaded on first use and never at the top of this file: when it is missing or
+// broken, the event that needs it throws and the gate fails open like on any other error. It also
+// supplies currentUid, findGitRoot and isTrusted, so both files apply the same rules.
+const consent = () => require(CONSENT_SCRIPT);
+const currentUid = () => consent().currentUid();
+const findGitRoot = dir => consent().findGitRoot(dir);
+// A trusted check file is a regular file; on POSIX it is also owned by the current user and not
+// writable by group or others.
+const isTrusted = stat => consent().isTrusted(stat);
 
 // The process group of the running check, ended when the hook fails open.
 let runningGroup = null;
@@ -73,10 +86,6 @@ function stateFileFor(session, project) {
 }
 
 const NOFOLLOW = (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0);
-
-function currentUid() {
-  return typeof process.getuid === 'function' ? process.getuid() : -1;
-}
 
 // A state file is only used when it is a regular file owned by the current user (POSIX).
 function ownStateFile(stat) {
@@ -172,18 +181,29 @@ function removeState(file) {
   }
 }
 
-// The nearest directory at or above `dir` that contains a .git entry (directory or file), or null.
-function findGitRoot(dir) {
-  for (;;) {
+// Removes this gate's state files that were last written more than STATE_MAX_AGE_MS ago: entries of the
+// temp directory named claude-verify-*.json that lstat shows to be regular files (on POSIX of the
+// current user). A symbolic link, a directory or any other file is left alone and never followed;
+// `keep`, the state file of this stop, stays whatever its age. Failures are ignored.
+function sweepOldState(keep) {
+  const dir = os.tmpdir();
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  const cutoff = Date.now() - STATE_MAX_AGE_MS;
+  for (const name of names) {
+    if (!STATE_NAME_RE.test(name)) continue;
+    const file = path.join(dir, name);
+    if (file === keep) continue;
     try {
-      fs.lstatSync(path.join(dir, '.git'));
-      return dir;
+      const stat = fs.lstatSync(file);
+      if (ownStateFile(stat) && stat.mtimeMs < cutoff) fs.unlinkSync(file);
     } catch {
-      // Not here; keep walking up.
+      // Gone already, or not ours to remove.
     }
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
   }
 }
 
@@ -219,14 +239,6 @@ function editProject(input, cwd) {
   const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
   const file = [ti.file_path, ti.notebook_path].find(p => typeof p === 'string' && p !== '');
   return projectOf(file === undefined ? cwd : path.dirname(path.resolve(cwd, file)), cwd);
-}
-
-// A trusted check file is a regular file; on POSIX it is also owned by the current user and not
-// writable by group or others.
-function isTrusted(stat) {
-  if (!stat.isFile()) return false;
-  if (!POSIX) return true;
-  return stat.uid === currentUid() && (stat.mode & 0o022) === 0;
 }
 
 // A regular file of our own that is only rejected for being group- or world-writable.
@@ -424,10 +436,10 @@ const QUOTED_BACKSLASH = /\\(?=[\\']|$)/;
 // characters, or (outside Windows) with a backslash that shells quote differently (QUOTED_BACKSLASH), is not
 // offered as a command at all, and the request names which path it is.
 function approvalRequest(dir) {
-  const consent = require(CONSENT_SCRIPT);
-  const text = `verify-gate: ${consent.shownPath(path.join(dir, VERIFY_REL))} was not run because this command ` +
+  const { shownPath, storeSelection, CONTROL_CHARS, powerShellQuote } = consent();
+  const text = `verify-gate: ${shownPath(path.join(dir, VERIFY_REL))} was not run because this command ` +
     'is not approved for this repository. ';
-  const store = consent.storeSelection();
+  const store = storeSelection();
   // A store whose location is not an absolute path is unavailable, and no command can pin it.
   if (store.file === null) {
     return `${text}${store.unavailable[0].toUpperCase()}${store.unavailable.slice(1)} and no approve command is offered; ` +
@@ -439,11 +451,11 @@ function approvalRequest(dir) {
     ['the repository directory', dir, dir],
   ];
   const naming = bad => {
-    const named = bad.map(([what, shown]) => `${what} (${consent.shownPath(shown)})`);
+    const named = bad.map(([what, shown]) => `${what} (${shownPath(shown)})`);
     return named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
   };
   // Control characters as the consent script defines them, so both refuse the same paths.
-  const control = paths.filter(([, , p]) => consent.CONTROL_CHARS.test(p));
+  const control = paths.filter(([, , p]) => CONTROL_CHARS.test(p));
   if (control.length > 0) {
     return `${text}The path of ${naming(control)} contains control characters, so no approve command is offered; ` +
       'move or rename it, then approve the check with scripts/verify-consent.js in a terminal.';
@@ -456,7 +468,7 @@ function approvalRequest(dir) {
   if (!POSIX) {
     // PowerShell: `$env:` assignments, then node, each value in PowerShell single quotes. An assignment of
     // '' removes the variable. The assignments are statements, so they stay set in that window.
-    const q = consent.powerShellQuote;
+    const q = powerShellQuote;
     const assign = store.name === 'CLAUDE_PLUGIN_DATA'
       ? `$env:CLAUDE_PLUGIN_DATA=${q(store.value)}; `
       : `$env:CLAUDE_PLUGIN_DATA=''; $env:CLAUDE_CONFIG_DIR=${q(store.value)}; `;
@@ -478,9 +490,14 @@ function systemMessage(text) {
 }
 
 async function onStop(input, session) {
-  if (input.stop_hook_active === true) return 0;
   const cwd = eventCwd(input);
   const stateFile = stateFileFor(session, projectOf(cwd, cwd));
+  try {
+    sweepOldState(stateFile);
+  } catch {
+    // The sweep never changes what the stop does.
+  }
+  if (input.stop_hook_active === true) return 0;
   const state = readState(stateFile);
   if (!state.dirty) return 0;
   const check = findCheck(cwd);
@@ -503,8 +520,8 @@ async function onStop(input, session) {
   // holds it (relative to the checkout's top level). Otherwise the stop
   // passes and the session stays dirty; the first such stop per session and check directory asks for
   // approval. The directory is remembered by its real path, so every symlinked spelling is asked about once.
-  const consent = require(CONSENT_SCRIPT);
-  if (!consent.isApproved(check.dir, check.command)) {
+  const { isApproved, findProgram, untrustedDirs } = consent();
+  if (!isApproved(check.dir, check.command)) {
     const dir = realPathOf(check.dir);
     if (!state.consentAskedDirs.includes(dir)) {
       systemMessage(approvalRequest(check.dir));
@@ -515,7 +532,7 @@ async function onStop(input, session) {
 
   // bash is never taken from the repository: it is searched on PATH, skipping empty and relative entries
   // and the repository's own directories. Without one, the check could not start.
-  const bash = consent.findProgram('bash', consent.untrustedDirs(check.dir));
+  const bash = findProgram('bash', untrustedDirs(check.dir));
   const result = bash === null ? { started: false } : await startVerifyCommand(bash, check.command, check.dir);
   // The check could not be started at all (no process was created): let the stop through and leave
   // the state as it was. Any other outcome belongs to a started check.

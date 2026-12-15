@@ -22,8 +22,12 @@ the `.claude/verify.cmd` opt-in) are in [`rules/conventions.md`](rules/conventio
 ## Requirements
 
 - Claude Code 2.1.139 or later with plugin support (the hooks are registered in exec form), `node` on
-  `PATH` (hooks and the helper are Node scripts using only built-ins), and `git`. For PRs: an
-  authenticated `gh` (GitHub) or `glab` (GitLab).
+  `PATH` (hooks and the helper are Node scripts using only built-ins), `git`, and `bash` for
+  `.claude/verify.cmd` and the ledger's checks. bash is taken from `PATH` by its absolute path, never from
+  the repository's own directories. On Windows that is Git for Windows' bash: the WSL launcher
+  `%SystemRoot%\System32\bash.exe` is skipped, and when Git's `bin` folder is not on `PATH`, its
+  `bash.exe` is found next to `git.exe` or in the default install folder. For PRs: an authenticated
+  `gh` (GitHub) or `glab` (GitLab).
 - **Dynamic workflows** for `/tasks-run`: available on paid plans and with API access; on Pro, turn on
   *Dynamic workflows* in `/config`. They must not be disabled (`disableWorkflows` setting or
   `CLAUDE_CODE_DISABLE_WORKFLOWS=1`). Planning (`tasks-plan`), `dispatch` and the hooks work without them.
@@ -67,6 +71,17 @@ and does not stop the run. Two limits remain:
   waits until one of them returns, so the lock can go stale during one very long agent call.
 - The refresh timer does not run while the host process is suspended, for example while the computer
   sleeps.
+
+`prepare` fetches `origin` first; a fetch that fails, or still hangs after 60 seconds, is reported as a
+warning and the run starts from the local refs. When the helper creates the integration worktree or a
+task's worktree, it removes at most the stale registration that would block it: one whose folder is gone
+and that is registered at the same path or holds the same branch (a worktree folder that was moved or
+deleted). It never runs `git worktree prune`, so other worktrees whose folders cannot be seen right now,
+such as one on an unmounted volume, keep their registration; a locked registration is never removed.
+
+`verify` and `merge` run detached through `scripts/ops-detach.js`. Its `start` claims the run by
+creating the heartbeat file `<out>.beat` exclusively, so two starts at the same moment run the command
+once. A heartbeat not touched for a minute (its runner is gone) is replaced; a fresh one is never removed.
 
 ### Relayed helper answers
 
@@ -210,13 +225,15 @@ If you already registered your own copies of `dispatch-guard` or `verify-gate` i
 (`~/.claude/settings.json` or a project's `.claude/settings.json`), remove them before you enable the
 plugin. Otherwise both copies run on every event and the two verify gates share state files, so they
 clear and count each other's state. The state is kept per session and project, in
-`claude-verify-<session>-<project hash>.json` in the OS temp dir.
+`claude-verify-<session>-<project hash>.json` in the OS temp dir. Each stop removes the gate's state files
+that were not written for 7 days: only regular files with that name pattern, checked without following
+links; other files, links and the stopping session's own state stay.
 
 | Event | Script | Effect |
 |---|---|---|
 | `PreToolUse` on `Agent` | [`dispatch-guard.js`](hooks/dispatch-guard.js) | Blocks (exit 2) an Agent call to `implementer` or `task-implementer` (any plugin prefix) whose prompt has no `PROOF` or no `BUDGET` section, and points at the dispatch skill. Other agents pass. |
 | `PostToolUse` on `Edit\|Write\|MultiEdit\|NotebookEdit` | [`verify-gate.js`](hooks/verify-gate.js) | Marks the edited file's project (its repository or worktree root) dirty for this session. |
-| `Stop`, `SubagentStop` | [`verify-gate.js`](hooks/verify-gate.js) | If the stopping session's or subagent's project is dirty, looks for `.claude/verify.cmd`: inside a repository from the working directory upward to the nearest directory that contains `.git` (the repository or worktree root) inclusive, nearest file wins; outside any repository only `<cwd>/.claude/verify.cmd`. On POSIX a `verify.cmd` not owned by the current user or group/world-writable is skipped, with a one-time warning. An unapproved command is skipped and the approve command is shown once per check directory in each session (see [verify consent](../../README.md#the-claudeverifycmd-opt-in)). Runs an approved one with bash in the directory where it was found, in its own process group, with a 3-minute timeout after which the whole group is ended (on Windows only the direct child). On failure it blocks that stop (exit 2) and hands Claude the output tail. It blocks once per stop chain: a stop that follows a block (`stop_hook_active`) is allowed without re-running the check. After 3 failed runs without a new edit it stops blocking and only warns. Does nothing without the file. It follows the hook input's `cwd` and ignores `CLAUDE_PROJECT_DIR`. |
+| `Stop`, `SubagentStop` | [`verify-gate.js`](hooks/verify-gate.js) | If the stopping session's or subagent's project is dirty, looks for `.claude/verify.cmd`: inside a repository from the working directory upward to the nearest directory that contains `.git` (the repository or worktree root) inclusive, nearest file wins; outside any repository only `<cwd>/.claude/verify.cmd`. On POSIX a `verify.cmd` not owned by the current user or group/world-writable is skipped, with a one-time warning. An unapproved command is skipped and the approve command is shown once per check directory in each session (see [verify consent](../../README.md#the-claudeverifycmd-opt-in)). Runs an approved one with bash (see [Requirements](#requirements)) in the directory where it was found, in its own process group, with a 3-minute timeout after which the whole group is ended (on Windows only the direct child). On failure it blocks that stop (exit 2) and hands Claude the output tail. It blocks once per stop chain: a stop that follows a block (`stop_hook_active`) is allowed without re-running the check. After 3 failed runs without a new edit it stops blocking and only warns. Does nothing without the file. It follows the hook input's `cwd` and ignores `CLAUDE_PROJECT_DIR`. |
 
 ## Layout
 
@@ -253,8 +270,9 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
   `task/<topic>/<Tn>-base` and `task/<topic>/integration`, and the commits and merges on them.
   `/tasks-run cleanup` removes them once the work has landed, after a dry run and your agreement.
 - Only with `prs: true`: pushed `task/<topic>/*` branches and draft PRs.
-- The verify gate's state, `claude-verify-<session>-<project hash>.json`, in the OS temp directory, and
-  verify approvals in `verify-consent.json` in the plugin's data directory.
+- The verify gate's state, `claude-verify-<session>-<project hash>.json`, in the OS temp directory (removed
+  by a later stop once it is 7 days old), and verify approvals in `verify-consent.json` in the plugin's
+  data directory.
 
 ## Limitations
 
