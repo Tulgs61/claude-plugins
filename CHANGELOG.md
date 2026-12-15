@@ -458,6 +458,22 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## mockup-loop
 
+### [0.2.0] - 2026-12-15
+
+#### Added
+
+- `/mockup-loop:click-loop` can show small mockups inline in the chat, in a client that renders
+  widgets, with `Pick` buttons that put the pick in your message box.
+- Larger mockups (full pages, flows, several files) can become one private artifact, republished
+  each round so the link stays the same. Claude asks once per loop before the first upload, and
+  mockup data is invented, never copied from fixtures, seeds or databases.
+
+#### Changed
+
+- The local page on `127.0.0.1` is no longer the only surface: it is used when the other two do not
+  fit, such as terminal sessions, files that must stay on your machine, or rounds without pressing
+  send. A surface you name always wins.
+
 ### [0.1.1] - 2026-12-09
 
 #### Changed
