@@ -247,6 +247,7 @@ async function refreshNow($: $) {
             return
           }
           const token = asked[index++]
+          if (token === undefined) return
           const r = await run($, ['glab', 'api', core.gitlabPath(info.path, token), '--hostname', info.host])
           if (r.exitCode === 0) {
             try {
