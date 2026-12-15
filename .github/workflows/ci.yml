@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: '17 3 * * *'
 
 permissions:
   contents: read
@@ -21,15 +19,12 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Pull requests run on Ubuntu and Windows. Hosted macOS runners often are not handed out within
-      # 15 minutes, which cancelled most PR runs, and nothing here is macOS-specific, so macOS runs once
-      # (node 24) after a merge to main and nightly, and is not a required check.
+      # No macOS: hosted macOS runners were often not handed out within 15 minutes, which turned runs red
+      # without a test failing, and nothing here is macOS-specific. The maintainer's machine is a Mac and
+      # runs scripts/verify.mjs before every push, so macOS is covered there.
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: [ubuntu-latest, windows-latest]
         node: [22, 24]
-        exclude:
-          - os: macos-latest
-            node: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
