@@ -897,3 +897,24 @@ test('main: entry text drops format characters and is cut by code points', () =>
   assert.equal(cut, `${'a'.repeat(198)}${smile}…`);
   assert.equal(Buffer.from(cut, 'utf8').toString('utf8'), cut, 'no lone surrogate');
 });
+
+test('fetchStates: GitLab lookups stop at the 30-second deadline and say how many were left out', () => {
+  const exec = fakeExec(answer(0, { state: 'opened' }));
+  let t = 0;
+  const clock = () => t;
+  const counting = (...a) => {
+    t += 11000; // each call takes 11 s
+    return exec(...a);
+  };
+  counting.forgeCalls = exec.forgeCalls;
+  const r = tl.fetchStates(['#1', '#2', '#3', '#4', '#5'], { url: 'git@gitlab.com:g/p.git', hosts: '' }, counting, clock);
+  assert.deepEqual(Object.keys(r.states), ['#1', '#2', '#3']);
+  assert.equal(r.note, 'glab answered too slowly: 2 links were not asked');
+});
+
+test('fetchStates: a missing glab and a timeout are told apart', () => {
+  const gone = () => ({ status: null, stdout: '', stderr: '', error: 'ENOENT' });
+  assert.equal(tl.fetchStates(['#1'], { url: 'git@gitlab.com:g/p.git', hosts: '' }, gone).note, 'glab: not installed');
+  const slow = () => ({ status: null, stdout: '', stderr: '', error: 'ETIMEDOUT' });
+  assert.equal(tl.fetchStates(['#1'], { url: 'git@github.com:o/r.git', hosts: '' }, slow).note, 'gh: no answer in time');
+});

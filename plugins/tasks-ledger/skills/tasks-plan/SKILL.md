@@ -66,7 +66,7 @@ the repository except the ledger file.
   none. A task that still has no acceptance keeps `needsAcceptance`, is reported as needing one, and
   is not counted as ready: it appears in no round.
 - **Top-level keys on a refresh**: you own only `goal`, `baseBranch`, `prs`, `setup`, `suite`,
-  `checkTimeoutMin`, `maxParallel`, `tasks` (within the rules above) and `topic` (only as the
+  `checkTimeoutMin`, `maxParallel`, `verifyParallel`, `tasks` (within the rules above) and `topic` (only as the
   `topic` rule allows).
   Every other top-level key, among them `agents`, `runStatus`, `stopReason`, `integrationBranch`
   and any key the schema does not list, is kept exactly as it was: never dropped, renamed or given
@@ -130,6 +130,9 @@ Partitioning rules:
 - `maxParallel` (optional): how many tasks run at once, an integer from 1 to 16; the engine runs 3
   when it is absent. Set it only when the user asks, or lower it when each worktree is heavy (large
   installs, slow builds); otherwise leave it out.
+- `verifyParallel` (optional): how many of the workflow's own verify runs of `.claude/verify.cmd` run
+  at once, an integer from 1 to 16; the engine runs 1 when it is absent. Set it only when the user
+  asks.
 
 ## 5. Validate and reply
 

@@ -9,7 +9,7 @@
       "name": "session-handover",
       "source": "./plugins/session-handover",
       "description": "Carries work across Claude Code sessions through one HANDOVER.md per repository. /handover writes it, /pickup continues from it after a drift check, /fresh carries your next prompt across /clear, and a SessionStart hook re-injects it after /fresh.",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "category": "productivity",
       "tags": [
         "handover",
@@ -21,7 +21,7 @@
       "name": "tasks-ledger",
       "source": "./plugins/tasks-ledger",
       "description": "Runs a list of tasks as a delegated, reviewed workflow from a JSON task ledger. Each task gets an implementer in its own git worktree and an independent reviewer, merges follow the dependencies, and two hooks block implementer dispatches without proof and budget and send Claude back when the verify command fails.",
-      "version": "0.8.1",
+      "version": "0.9.0",
       "category": "development",
       "tags": [
         "tasks",
@@ -45,7 +45,7 @@
       "name": "topics-list",
       "source": "./plugins/topics-list",
       "description": "A foldable topics list per repository (TOPICS.md) that you and Claude both keep. It shows in a side panel and /topics, with live GitHub and GitLab issue and PR state, and entries tick themselves when their PRs merge.",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "category": "productivity",
       "tags": [
         "topics",

@@ -2,9 +2,10 @@
 'use strict';
 // One-shot marker for the /fresh skill.
 //
-// As a command, `node fresh-marker.js [dir]` arms the marker for the repository containing `dir`
-// (default: the process working directory; the fresh skill passes no argument, and the marker is then
-// armed under the root with symlinks resolved). As a module, it gives the SessionStart hook the
+// As a command, `node fresh-marker.js [--handover <file>] [dir]` arms the marker for the repository
+// containing `dir` (default: the process working directory; the fresh skill passes no directory, and
+// the marker is then armed under the root with symlinks resolved). With `--handover`, it arms only when
+// the root's HANDOVER.md is that very file, and exits 3 otherwise. A usage error exits 2. As a module, it gives the SessionStart hook the
 // helpers it needs to locate and judge a marker. Built-in modules only, no child processes.
 //
 // The marker lives in os.tmpdir(), which other local users may be able to write to, so it is written
@@ -136,8 +137,62 @@ function workingDir() {
   return cwd;
 }
 
+// Whether two paths name the same file, by device and inode (as `test -ef` decides). BigInt stats, so
+// large NTFS file ids keep their precision; where a file system reports no inode (0), the resolved
+// real paths decide, compared without case on Windows.
+function sameFile(a, b) {
+  let sa;
+  let sb;
+  try {
+    sa = fs.statSync(a, { bigint: true });
+    sb = fs.statSync(b, { bigint: true });
+  } catch {
+    return false;
+  }
+  if (!sa.isFile() || !sb.isFile()) return false;
+  if (sa.ino !== 0n && sb.ino !== 0n) return sa.dev === sb.dev && sa.ino === sb.ino;
+  const real = p => {
+    const r = fs.realpathSync.native(p);
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  try {
+    return real(a) === real(b);
+  } catch {
+    return false;
+  }
+}
+
+// `[--handover <file>] [dir]`: with --handover, the marker is armed only when <root>/HANDOVER.md is
+// that very file; otherwise nothing is written and the exit code is 3.
+// The flag may come before or after the directory; anything else (an unknown option, a second
+// directory) is a usage error, so the identity check can never be dropped by a reordered command.
+function parseArgs(argv) {
+  let handover = null;
+  let dir;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--handover') {
+      if (handover !== null) return { error: '--handover given twice' };
+      if (typeof argv[i + 1] !== 'string' || argv[i + 1] === '') return { error: '--handover needs a path' };
+      handover = argv[++i];
+    } else if (a.startsWith('-')) {
+      return { error: `unknown option ${a}` };
+    } else if (dir === undefined) {
+      dir = a;
+    } else {
+      return { error: `unexpected argument ${a}` };
+    }
+  }
+  return { handover, dir };
+}
+
 function main(argv) {
-  const dir = path.resolve(argv[0] || workingDir());
+  const args = parseArgs(argv);
+  if (args.error) {
+    process.stderr.write(`fresh-marker: ${args.error}\n`);
+    return 2;
+  }
+  const dir = path.resolve(args.dir || workingDir());
   let st;
   try {
     st = fs.statSync(dir);
@@ -150,10 +205,28 @@ function main(argv) {
     return 1;
   }
   const root = findRoot(dir);
+  if (args.handover !== null) {
+    const own = path.join(root, 'HANDOVER.md');
+    let ownStat;
+    try {
+      ownStat = fs.statSync(own);
+    } catch (err) {
+      process.stderr.write(`fresh-marker: ${own} cannot be read (${err.code || err.message}): no marker armed\n`);
+      return 3;
+    }
+    if (!ownStat.isFile()) {
+      process.stderr.write(`fresh-marker: ${own} is not a regular file: no marker armed\n`);
+      return 3;
+    }
+    if (!sameFile(own, path.resolve(args.handover))) {
+      process.stderr.write(`fresh-marker: ${own} is not the file ${args.handover}: no marker armed\n`);
+      return 3;
+    }
+  }
   try {
-    // Without an argument exactly one marker is armed, under the root with symlinks resolved, whatever
+    // Without a directory argument exactly one marker is armed, under the root with symlinks resolved, whatever
     // spelling the working directory has. The hook looks under both spellings, so it finds it either way.
-    const target = armMarker(argv[0] ? root : resolvedRoot(root));
+    const target = armMarker(args.dir ? root : resolvedRoot(root));
     process.stdout.write(`fresh marker armed for ${root} (${target})\n`);
     return 0;
   } catch (err) {
@@ -172,6 +245,7 @@ module.exports = {
   armMarker,
   resolvedRoot,
   currentUid,
+  sameFile,
 };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

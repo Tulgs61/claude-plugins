@@ -28,7 +28,7 @@ async function runEngine(ledgerTasks, { answers = {}, runId = 'test1' } = {}) {
     ...answers,
   };
   const agent = async (prompt, opts) => {
-    if (opts.agentType !== undefined) return /^TASK: /.test(prompt) ? 'done' : GOOD_REVIEW;
+    if ((opts.agentType !== undefined && opts.agentType !== 'tasks-ledger:relay')) return /^TASK: /.test(prompt) ? 'done' : GOOD_REVIEW;
     prompts.push(prompt);
     const line = opsCommand(prompt);
     opsLines.push(line);

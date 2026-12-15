@@ -78,8 +78,11 @@ the check counts as a failed attempt, and the command is run again, up to 3 time
 call fails with `helper answer was altered in transit`. A changed answer is never used, even an
 `ok: false` one. Whitespace around the JSON values does not count as a change.
 
-Ops agents only run a command and copy its line, so they run on `haiku` at low effort. The third and
-last attempt of a call inherits the session model. `verify` and `merge` run the repository's check,
+Ops agents only run a command and copy its line. They run as the plugin's `tasks-ledger:relay` agent,
+which has only the Bash tool and so starts with a fraction of the context of a general agent (about 9k
+tokens against 40k in a probe), on `haiku` at low effort. The third and last attempt of a call runs on
+`sonnet`. When a session does not know the relay agent (an older install of the plugin), the run falls
+back to the plain workflow subagent once and for all and logs it. `verify` and `merge` run the repository's check,
 which can take longer than the Bash tool's 10-minute limit. They run detached through
 `scripts/ops-detach.js`, and the ops agent waits for them in slices of at most 9 minutes.
 
@@ -105,6 +108,17 @@ and the next rejection blocks the task. A `needs_input` verdict blocks at once.
 The workflow runs at most 3 tasks at once. A ledger can set its own limit with the top-level
 `maxParallel` (an integer from 1 to 16). Tasks with overlapping `files` never run together, whatever
 the limit. A ready task waiting for a free slot starts as soon as one of the running tasks ends.
+
+The workflow's own verification of a task runs for one task at a time, since each run of
+`.claude/verify.cmd` is the project's whole check and several at once can load the machine heavily. A
+ledger can allow more with the top-level `verifyParallel` (an integer from 1 to 16). The limit covers
+only those verify runs: a merge's combined check (one at a time, since merges are serialised), the
+implementers' own runs of the check and the verify gate hook come on top. Keep the check itself bounded
+as well, for example with `--maxWorkers=50%` for jest or `-n 2` for pytest-xdist.
+
+A relay waits for a long check in slices of 9 minutes, up to 60 turns per attempt (about 9 hours), so
+`checkTimeoutMin` values that let a merge's setup, verify and suite together run longer than that use
+up attempts.
 
 ### Removing worktrees after a merge
 
@@ -164,6 +178,7 @@ Plugin agents are namespaced by the plugin name, so the workflow starts `tasks-l
 |---|---|---|
 | `implementerAgent` | `tasks-ledger:task-implementer` | Agent type started once per task (once more on a verification retry, and once per review fix round). |
 | `reviewerAgent` | `tasks-ledger:reviewer` | Agent type that reviews each task's diff; it must answer with the JSON verdict the workflow asks for. |
+| `relayAgent` | `tasks-ledger:relay` | Agent type that runs each helper command and copies its answer back. `default` selects the plain workflow subagent, for example to rule the relay agent out when a run misbehaves. A custom type runs on the model of its own definition; the default and `default` get `haiku` at low effort, and `sonnet` for the last attempt. |
 
 One more optional arg changes what a failure does: `keepGoing: true` lets the run continue past a blocked
 task (tasks that do not depend on it keep starting; its dependents stay `todo`). The default `false` stops
@@ -180,6 +195,9 @@ skill passes it in the Workflow args. A name may contain only letters, digits, `
 value stops the workflow before an agent starts. Whatever agent you pick still gets the contract the
 workflow writes (worktree, proof, files scope, budget) and must respect it.
 
+The ledger's `agents` object takes the same three roles as `implementer`, `reviewer` and `relay`. The
+relay's type from the ledger applies after `prepare`, which always runs on the argument or the default,
+and not at all once the run fell back to the plain subagent (the log says so).
 The `tasks-run` skill records the overrides in the ledger's `agents` object before the run starts, so a
 `/tasks-ledger:tasks-run resume` in a new session uses them again. Workflow args still take precedence.
 
@@ -205,7 +223,7 @@ clear and count each other's state. The state is kept per session and project, i
 ```text
 .claude-plugin/plugin.json   manifest
 skills/                      tasks-run, tasks-plan, dispatch
-agents/                      task-implementer, reviewer
+agents/                      task-implementer, reviewer, relay
 hooks/                       hooks.json, dispatch-guard.js, verify-gate.js
 workflows/tasks-engine.js    the workflow /tasks-run runs
 scripts/tasks-git.js         every ledger and git side effect of the workflow (one JSON line per call)
@@ -219,9 +237,9 @@ tests/                       node:test suites
 ## Configuration
 
 The plugin has no settings of its own. A run is configured in its ledger and in the workflow args:
-`maxParallel` and `removeWorktreeAfterMerge` at the top level of the ledger and `model` and
-`reviewModel` per task (see [How a run works](#how-a-run-works)); `implementerAgent`, `reviewerAgent`
-and `keepGoing` as workflow args (see [Using your own agents](#using-your-own-agents)); `prs: true` in
+`maxParallel`, `verifyParallel` and `removeWorktreeAfterMerge` at the top level of the ledger and
+`model` and `reviewModel` per task (see [How a run works](#how-a-run-works)); `implementerAgent`,
+`reviewerAgent`, `relayAgent` and `keepGoing` as workflow args (see [Using your own agents](#using-your-own-agents)); `prs: true` in
 the ledger only when you asked for PRs. A repository turns the verify gate on by committing
 `.claude/verify.cmd` and approving it (see [Hooks](#hooks) and [Security](#security)).
 
@@ -245,7 +263,9 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
 - The run lock can go stale during one very long agent call when every workflow agent slot is taken,
   and its refresh does not run while the computer sleeps (see [Long runs](#long-runs)).
 - At most 16 tasks run at once (`maxParallel`, default 3), and tasks with overlapping `files` never run
-  together.
+  together. The workflow verifies one task at a time unless the ledger sets `verifyParallel`, so a run
+  with many ready tasks can wait on verification; a merge's check and the implementers' own checks can
+  still run alongside it.
 
 ## Security
 

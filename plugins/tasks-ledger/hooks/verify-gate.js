@@ -306,7 +306,7 @@ function collector() {
 // alive. On Windows only the direct child is ended.
 // Resolves to { started: false } when no process was created, otherwise to
 // { started: true, status, signal, reason, output } with reason 'timeout', 'overflow' or null.
-function startVerifyCommand(bash, command, cwd) {
+function startVerifyCommand(bash, command, cwd, timeoutMs = TIMEOUT_MS) {
   return new Promise(resolve => {
     let child;
     try {
@@ -401,7 +401,7 @@ function startVerifyCommand(bash, command, cwd) {
       if (reason === null) finish(result());
       else settleIfDone();
     });
-    timers.push(setTimeout(() => end('timeout'), TIMEOUT_MS));
+    timers.push(setTimeout(() => end('timeout'), timeoutMs));
   });
 }
 
@@ -585,11 +585,16 @@ async function main() {
   }
 }
 
-main().then(
-  code => {
-    process.exitCode = code;
-  },
-  () => {
-    process.exitCode = 0;
-  },
-);
+if (require.main === module) {
+  main().then(
+    code => {
+      process.exitCode = code;
+    },
+    () => {
+      process.exitCode = 0;
+    },
+  );
+} else {
+  // For tests, which load it in a child process (the fail-open handlers above are process-wide).
+  module.exports = { startVerifyCommand, TIMEOUT_MS, GRACE_MS };
+}

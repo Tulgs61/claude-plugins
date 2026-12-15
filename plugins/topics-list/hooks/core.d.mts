@@ -43,6 +43,13 @@ export function githubProblem(json: unknown): string | null
 export function gitlabPath(project: string, token: string): string
 export function parseGitlab(json: unknown, token: string): Status
 export function linkDone(s: Status | undefined): boolean
+export function gitlabNotFound(text: string): boolean
+export function mergeStatuses(
+  old: Record<string, Status>,
+  next: Record<string, Status>,
+  tokens: string[],
+  complete: boolean,
+): Record<string, Status>
 export function autoTicks(
   doc: Doc,
   statuses: Record<string, Status>,

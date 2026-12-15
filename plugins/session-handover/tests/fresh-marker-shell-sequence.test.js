@@ -1,6 +1,6 @@
 'use strict';
-// Spec rev 7, amendments 1 (no directory change before arming), 2 (same-file check), 3 (quoting) and
-// 4 (whole-sequence tests). The marker is armed through a real shell, so PWD is set as a shell sets
+// Spec rev 7, amendments 1 (no directory change before arming), 2 (same-file check, done by the script's
+// --handover since session-handover 0.3.2), 3 (quoting) and 4 (whole-sequence tests). The marker is armed through a real shell, so PWD is set as a shell sets
 // it, and the outcome is judged by running the SessionStart hook.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -37,8 +37,8 @@ function sandbox(name = 'repo') {
 
 // Arms the marker the way the skill does: the bare command, in the shell's current directory.
 // `cd` here only stands in for the session's shell already being in `dir`; it sets PWD logically.
-function arm(env, dir) {
-  return spawnSync('/bin/sh', ['-c', 'cd "$1" && exec "$0" "$2"', process.execPath, dir, ARM], { env, encoding: 'utf8' });
+function arm(env, dir, ...extra) {
+  return spawnSync('/bin/sh', ['-c', 'cd "$1" && shift && exec "$@"', 'sh', dir, process.execPath, ARM, ...extra], { env, encoding: 'utf8' });
 }
 
 function hook(env, cwd) {
@@ -57,15 +57,15 @@ function codeBlocks(text) {
   return [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(b => b[1]);
 }
 const STEP3 = SKILL.slice(SKILL.indexOf('**Set the marker.**'), SKILL.indexOf('4. **'));
-const CHECK = codeBlocks(STEP3).find(b => b.includes('-ef'));
+const ARM_LINE = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/fresh-marker.js" --handover \'<HANDOVER.md written in step 2>\'';
 
-// Runs the skill's same-file check with its placeholders filled in, quoted as amendment 3 requires.
-function sameFile(env, successRoot, written) {
-  const cmd = CHECK
-    .replace(/'<root from the success line>/, () => q(successRoot).slice(0, -1))
-    .replace(/'<HANDOVER\.md written in step 2>'/, () => q(written));
-  const r = spawnSync('/bin/sh', ['-c', cmd], { env, encoding: 'utf8' });
-  return r.status === 0 && /same-file/.test(r.stdout);
+// Runs the skill's arm command from `dir` with the placeholder filled in, quoted as amendment 3
+// requires, through a real shell. Answers the script's result.
+function armChecked(env, dir, written) {
+  const cmd = ARM_LINE.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN.replace(/"/g, '\\"'))
+    .replace(/'<HANDOVER\.md written in step 2>'/, () => q(written))
+    .replace(/^node /, () => `${q(process.execPath)} `);
+  return spawnSync('/bin/sh', ['-c', `cd "$1" && ${cmd}`, 'sh', dir], { env, encoding: 'utf8' });
 }
 
 // --- Amendment 4: the whole sequence, judged by the hook ---
@@ -112,41 +112,44 @@ test('amendment 1: the skill arms with the bare command and no cd', () => {
   const blocks = codeBlocks(SKILL);
   const armBlock = blocks.find(b => b.includes('scripts/fresh-marker.js'));
   assert.ok(armBlock, 'a code block runs the marker script');
-  assert.deepEqual(armBlock.split('\n').map(l => l.trim()).filter(Boolean),
-    ['node "${CLAUDE_PLUGIN_ROOT}/scripts/fresh-marker.js"']);
+  assert.deepEqual(armBlock.split('\n').map(l => l.trim()).filter(Boolean), [ARM_LINE]);
   for (const b of codeBlocks(STEP3)) assert.doesNotMatch(b, /(^|[\s;&|(])cd(\s|$)/m, b);
   assert.match(STEP3, /Do not `cd`/);
 });
 
 // --- Amendment 2: same-file check by identity ---
 
-test('amendment 2: the skill compares the HANDOVER.md files by identity, never as strings', () => {
-  assert.ok(CHECK, 'a code block holds the same-file check');
-  assert.match(CHECK, /^\s*test '<root from the success line>\/HANDOVER\.md' -ef '<HANDOVER\.md written in step 2>'/m);
-  assert.match(STEP3, /never\s+compare the two as strings/);
-  assert.doesNotMatch(STEP3, /Compare the `<root>` in that success line/, 'rev 5 string comparison is gone');
+test('amendment 2: the skill lets the script compare the HANDOVER.md files by identity, never as strings', () => {
+  assert.match(STEP3, /by identity/);
+  assert.match(STEP3, /never compare paths as strings\s+yourself/);
+  assert.doesNotMatch(STEP3, /-ef/, 'the shell check moved into the script');
 });
 
 test('amendment 2: a failed arm sends the user to /pickup after /clear', () => {
-  assert.match(STEP3, /Anything else is a failed arm/);
+  assert.match(STEP3, /Anything else is a\s+failed arm/);
   assert.match(STEP3, /run `\/clear` and then continue with `\/pickup`/);
 });
 
-test('amendment 2: the check holds across a symlink and fails for another repository', SH, () => {
+test('amendment 2: the check holds across a symlink and refuses another repository', SH, () => {
   const { repo, link, env } = sandbox("it's repo");
   fs.writeFileSync(path.join(repo, 'HANDOVER.md'), HANDOVER);
   // The skill wrote the file under the root git prints, which has symlinks resolved.
   const written = path.join(fs.realpathSync(repo), 'HANDOVER.md');
-  const m = arm(env, link).stdout.match(SUCCESS);
+  const r = armChecked(env, link, written);
+  assert.equal(r.status, 0, r.stderr);
+  const m = r.stdout.match(SUCCESS);
   assert.ok(m);
   assert.equal(m[1], link, 'the success line keeps the symlinked spelling');
-  assert.ok(sameFile(env, m[1], written));
+  assert.match(hook(env, link), /Continuing from /);
+
   const other = path.join(path.dirname(repo), 'other');
   fs.mkdirSync(path.join(other, '.git'), { recursive: true });
   fs.writeFileSync(path.join(other, 'HANDOVER.md'), HANDOVER);
-  const o = arm(env, other).stdout.match(SUCCESS);
-  assert.ok(o);
-  assert.ok(!sameFile(env, o[1], written), 'an equal-content file elsewhere is not the same file');
+  const o = armChecked(env, other, written);
+  assert.equal(o.status, 3, 'an equal-content file elsewhere is not the same file');
+  assert.doesNotMatch(o.stdout, SUCCESS);
+  assert.match(o.stderr, /no marker armed/);
+  assert.doesNotMatch(hook(env, other), /Continuing from/, 'nothing was armed for the other repository');
 });
 
 test('amendment 2: the check holds across letter case on a case-insensitive file system', SH, (t) => {
@@ -154,13 +157,19 @@ test('amendment 2: the check holds across letter case on a case-insensitive file
   fs.writeFileSync(path.join(repo, 'HANDOVER.md'), HANDOVER);
   const upper = path.join(path.dirname(repo), 'CASEDREPO');
   if (!fs.existsSync(upper)) return t.skip('case-sensitive file system');
-  assert.ok(sameFile(env, upper, path.join(repo, 'HANDOVER.md')));
+  assert.equal(armChecked(env, upper, path.join(repo, 'HANDOVER.md')).status, 0);
+});
+
+test('amendment 2: a missing handover file is never the same file', SH, () => {
+  const { repo, env } = sandbox();
+  const r = armChecked(env, repo, path.join(repo, 'HANDOVER.md'));
+  assert.equal(r.status, 3);
 });
 
 // --- Amendment 3: quoting ---
 
 test('amendment 3: paths in shell commands are single-quoted with single quotes escaped', () => {
-  assert.match(CHECK, /^\s*test '[^']*' -ef '[^']*'/m);
-  assert.match(STEP3, /single quotes, and write each single quote inside a path as\s+`'\\''`/);
-  assert.match(STEP3, /`\/a\/it's` becomes `'\/a\/it'\\''s'`/);
+  assert.ok(codeBlocks(STEP3).some(b => b.trim() === ARM_LINE), 'the arm command single-quotes its path');
+  assert.match(STEP3, /single quotes, and write each single quote inside it as `'\\''`/);
+  assert.match(STEP3, /`\/a\/it's`\s+becomes `'\/a\/it'\\''s'`/);
 });

@@ -65,7 +65,8 @@ test('amendment 1: the fresh skill runs the marker script without a directory ar
   const calls = skill.split('\n').filter(l => l.includes('scripts/fresh-marker.js'));
   assert.ok(calls.length > 0, 'the skill runs the marker script');
   for (const line of calls) {
-    assert.match(line.trim(), /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/fresh-marker\.js"$/, line);
+    // `--handover '<file>'` is allowed (session-handover 0.3.2); a directory argument is not.
+    assert.match(line.trim(), /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/fresh-marker\.js"( --handover '[^']*')?$/, line);
   }
   assert.match(skill, /session's project\s+directory/);
 });

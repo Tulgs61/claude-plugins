@@ -9,6 +9,21 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.2] - 2026-12-15
+
+#### Fixed
+
+- After `/fresh` and `/clear`, a `HANDOVER.md` that cannot be read no longer ends in silence: the
+  session is told the handover was not loaded and to run `/pickup`.
+- The `## Topics` facts stop asking GitLab after 30 seconds per run and say how many links were left
+  out. A missing `gh` or `glab` and a timeout are now told apart.
+
+#### Changed
+
+- `/fresh` checks that the marker belongs to the handover it just wrote inside the script
+  (`fresh-marker.js --handover <file>`, by file identity), instead of having Claude compose a
+  quoted `test -ef` command. A different file arms nothing and exits 3.
+
 ### [0.3.1] - 2026-12-09
 
 #### Changed
@@ -91,6 +106,24 @@ version `<version>` is tagged `<name>--v<version>`.
 - Shared repository conventions in `rules/conventions.md`.
 
 ## tasks-ledger
+
+### [0.9.0] - 2026-12-15
+
+#### Added
+
+- A `tasks-ledger:relay` agent with only the Bash tool runs the helper commands of a run. It starts
+  with about 9k tokens of context instead of about 40k for the plain workflow subagent, which every
+  helper call (several per task) used before. The ledger's `agents.relay` or the workflow arg
+  `relayAgent` picks another type; `default` selects the plain subagent.
+- `verifyParallel` in the ledger: how many of the workflow's own verify runs of `.claude/verify.cmd`
+  run at once. It defaults to 1, so parallel tasks no longer each start the project's whole check at
+  the same time. A merge's combined check and the implementers' own runs are not counted.
+
+#### Changed
+
+- The third and last attempt of a helper call runs on `sonnet` instead of the session model.
+- A session that does not know the relay agent (an older install) falls back to the plain workflow
+  subagent for the rest of the run and logs it, without using up an attempt.
 
 ### [0.8.1] - 2026-12-09
 
@@ -507,6 +540,20 @@ version `<version>` is tagged `<name>--v<version>`.
 - No hooks: nothing runs unless the skill is invoked.
 
 ## topics-list
+
+### [0.2.2] - 2026-12-15
+
+#### Fixed
+
+- A zero-padded token such as `#007` now gets the state of issue 7 on GitHub and GitLab (#41).
+- On GitLab, only an HTTP 404 answer marks a link as not found. Before, any `404` in glab's output
+  did, such as an issue number in an error message (#41).
+- A refresh that fails or stops early keeps the states it could not look up, instead of clearing
+  every chip until the next refresh. Only states the refresh did fetch can auto-tick an entry.
+- GitLab links are looked up 4 at a time, and no new lookup starts after 30 seconds. A note says
+  when that limit or the 40-link cap left links out; GitHub notes its 100-link cap the same way.
+- The `expect` guard of the topics tool accepts an entry's text as it was shown (capped at 200
+  characters, code fences rewritten), so long entries are no longer always refused.
 
 ### [0.2.1] - 2026-12-09
 
