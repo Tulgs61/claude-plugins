@@ -66,7 +66,9 @@ surface. Mockup data is invented, never copied from fixtures, seeds or databases
    `pick('r<round>-<letter>')`.
 3. `serve` starts in the Bash tool's background mode and prints `http://127.0.0.1:<port>/`. You open it and
    click a variant. The page shows `sent: <id>` when the pick arrived, `stale page, reloading` when it came
-   from an outdated round, and `not delivered — tell Claude in chat` on any other result.
+   from an outdated round, and `page reloaded — click again` when the page could not learn its round at load time (it reloads instead
+of guessing), `server stopped — tell Claude in chat` after five failed round checks in a row, and
+`not delivered — tell Claude in chat` on any other result.
 4. `wait` runs in background mode as well and exits as soon as a pick for the current round exists; its exit
    wakes Claude up. A pick made before `wait` started still counts.
 5. For the next round Claude writes a new `index.html` and runs `round --next`. The page polls `/__round`
@@ -118,6 +120,8 @@ None. The plugin has no settings.
 - The inline widget needs a client that renders widgets, and you press send after each pick. It cannot load
   local files.
 - An artifact cannot report a click back to the session, so the pick comes through the chat.
+- The local server always sends whole files and ignores byte ranges, so video in a mockup may not play
+  in Safari and cannot be seeked; use a poster image there.
 - The local page is served on `127.0.0.1` only, so the browser must run on the same machine as Claude Code.
   There is no LAN or remote mode.
 - The server exits after 30 idle minutes and after 4 hours in any case; `wait` gives up after 600 s by
