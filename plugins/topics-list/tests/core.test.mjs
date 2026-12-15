@@ -340,6 +340,8 @@ test('#41: a zero-padded token gets the state of its number', () => {
     '#7': { kind: 'issue', state: 'closed' },
   });
   assert.match(core.githubQuery(['#007']), /n7: issueOrPullRequest\(number: 7\)/);
+  assert.equal(core.gitlabPath('g/p', '#007'), 'projects/g%2Fp/issues/7');
+  assert.equal(core.gitlabPath('g/p', '!012'), 'projects/g%2Fp/merge_requests/12');
 });
 
 test('#41: only an HTTP 404 answer counts as not found', () => {
@@ -367,4 +369,6 @@ test('expect matches an entry over 200 characters or with a fence as it was show
   assert.ok('node' in core.resolve(doc, '1', long), 'full text');
   assert.ok('node' in core.resolve(doc, '2', core.shown('run ```make``` first')), 'rewritten fence');
   assert.ok('error' in core.resolve(doc, '1', 'something else'), 'a different entry is still refused');
+  const twin = core.parse(`- [ ] ${'p'.repeat(199)}B tail of the second\n`);
+  assert.ok('error' in core.resolve(twin, '1', `${'p'.repeat(199)}A completely different tail`), 'a full expect for a twin prefix is refused');
 });

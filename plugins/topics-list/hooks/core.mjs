@@ -155,9 +155,13 @@ export function resolve(doc, target, expect) {
   return r;
 }
 
-/** @param {string} raw @param {string} expect */
+/**
+ * Whether `expect` names the entry `raw`: its full text, or its text as Claude was shown it. Only the
+ * entry's side is capped, so a full `expect` for one entry never matches another that shares its first
+ * 199 characters. @param {string} raw @param {string} expect
+ */
 const sameEntryText = (raw, expect) =>
-  cleanText(raw) === cleanText(expect) || cleanText(shown(raw)) === cleanText(shown(expect));
+  cleanText(raw) === cleanText(expect) || cleanText(shown(raw)) === cleanText(expect);
 
 /** @param {Doc} doc @param {string} target @returns {{ node: Node } | { error: string }} */
 function find(doc, target) {
@@ -402,7 +406,7 @@ export function githubProblem(json) {
 /** The `glab api` path for one token of a GitLab project. */
 export function gitlabPath(/** @type {string} */ project, /** @type {string} */ token) {
   const kind = token.startsWith('!') ? 'merge_requests' : 'issues';
-  return `projects/${encodeURIComponent(project)}/${kind}/${token.slice(1)}`;
+  return `projects/${encodeURIComponent(project)}/${kind}/${Number(token.slice(1))}`;
 }
 
 /** @param {unknown} json @param {string} token @returns {Status} */
@@ -423,7 +427,6 @@ export function parseGitlab(json, token) {
   return { kind: 'issue', state: j.state === 'opened' ? 'open' : 'closed' };
 }
 
-/** A link is finished when its PR merged or its issue closed as done. @param {Status | undefined} s */
 /** An HTTP 404 answer from glab, not just any "404" in its message (an issue number, a URL). */
 const GITLAB_NOT_FOUND = /\b404 Not Found\b|\bHTTP 404\b/i;
 /** Whether glab's output (stderr and stdout) says the issue or merge request does not exist. @param {string} text */
@@ -446,6 +449,7 @@ export function mergeStatuses(old, next, tokens, complete) {
   return out;
 }
 
+/** A link is finished when its PR merged or its issue closed as done. @param {Status | undefined} s */
 export const linkDone = s => !!s && (s.state === 'merged' || (s.kind === 'issue' && s.state === 'closed'));
 
 /**

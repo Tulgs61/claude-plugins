@@ -405,3 +405,36 @@ test('a failed refresh keeps the chips of the last good one', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /PR open/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('GitLab: only a real 404 is "not found"; the first error is the note; old chips stay', { options: { forgeHosts: 'gitlab-mirror.example.org' } }, async ($, on) => {
+  let round = 1
+  const disk: Disk = {
+    text: '# Topics\n\n- [ ] one #1\n- [ ] two #2\n- [ ] three #3\n',
+    version: 1,
+    writes: 0,
+    run: argv => {
+      if (argv.includes('remote')) return ran('git@gitlab-mirror.example.org:g/r.git\n')
+      if (argv[0] !== 'glab') return undefined
+      const path = argv[2] ?? ''
+      if (round === 1) return ran(JSON.stringify({ state: 'opened' }))
+      if (path.endsWith('/issues/1')) return { ...ran('', 1), stderr: 'glab: 401 Unauthorized: GET projects/g%2Fr/issues/404' }
+      if (path.endsWith('/issues/2')) return ran('not json')
+      return { ...ran('', 1), stderr: 'glab: 404 Not Found (HTTP 404)' }
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  round = 2
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const one = await ui.find({ type: 'Text', text: /one #1/ })
+  const three = await ui.find({ type: 'Text', text: /three #3/ })
+  expect(await ui.find({ type: 'Text', text: /not found/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /glab: (401 Unauthorized|unreadable answer)/ })).toBeDefined()
+  expect(one).toBeDefined()
+  expect(three).toBeDefined()
+  // #1 failed with a 401 and #2 was unreadable: both keep their old "open" chip.
+  expect((await ui.findAll({ type: 'Text', text: /\bopen\b/ })).length).toBeGreaterThanOrEqual(2)
+  await ui.unmount()
+})

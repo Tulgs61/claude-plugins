@@ -252,13 +252,13 @@ async function refreshNow($: $) {
             try {
               next[token] = core.parseGitlab(JSON.parse(r.stdout), token)
             } catch {
-              note = 'glab: unreadable answer'
+              note ??= 'glab: unreadable answer'
               complete = false
             }
           } else if (core.gitlabNotFound(`${r.stderr}\n${r.stdout}`)) next[token] = core.parseGitlab(null, token)
           else if (!failed) {
             failed = true
-            note = `glab: ${firstLine(r.stderr) || 'failed'}`
+            note ??= `glab: ${firstLine(r.stderr) || 'failed'}`
           }
         }
       }
@@ -275,16 +275,17 @@ async function refreshNow($: $) {
     }
     statuses = core.mergeStatuses(statuses, next, tokens, complete)
     await sync($, { note })
-    await autoTick($)
+    // Only states this refresh answered may tick an entry; a kept, older one could be stale.
+    await autoTick($, next)
   }
 }
 
-async function autoTick($: $) {
+async function autoTick($: $, fresh: Record<string, TopicsStatus>) {
   const known = await loadSeen($)
   // Rebuilt on every attempt: mutate runs the edit again after a lost write.
   let ticks: { path: string; text: string; key: string }[] = []
   const r = await mutate($, doc => {
-    ticks = core.autoTicks(doc, statuses, known)
+    ticks = core.autoTicks(doc, fresh, known)
     for (const t of ticks) core.setDone(doc, t.path, true)
     return ticks.length ? { ok: 'ticked' } : { error: 'nothing to tick' }
   })

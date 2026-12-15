@@ -105,8 +105,9 @@ other host the panel says so and shows links without state. Links are tokens in 
 
 States are fetched at session start, every 5 minutes, and whenever you run `/topics` or press the
 panel's `↻`: one GraphQL call for the first 100 GitHub links, one `glab api` call per GitLab link (the
-first 40, four at a time, within 30 seconds per refresh). A refresh that fails or stops early keeps the
-last known state of the links it did not reach, and the panel says what was left out. Without an
+first 40, four at a time; no new lookup starts after 30 seconds). A refresh that fails or stops early
+keeps the last known state of the links it did not reach, and only states it did fetch can tick an
+entry. Without an
 authenticated `gh` or `glab`, or without a matching remote, the panel shows the links without state and
 says why.
 
