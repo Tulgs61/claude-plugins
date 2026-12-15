@@ -153,7 +153,7 @@ function parseRemote(url) {
 /** Runs a command without a shell. `stderr` is extra: callers may only rely on status and stdout. */
 function defaultExec(cmd, args) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 10000, windowsHide: true });
-  const error = r.error && r.error.code ? r.error.code : r.signal ? 'ETIMEDOUT' : null;
+  const error = r.error && r.error.code ? r.error.code : r.signal ? `SIG:${r.signal}` : null;
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', error };
 }
 
@@ -161,6 +161,7 @@ function defaultExec(cmd, args) {
 function noAnswer(tool, r) {
   if (r.error === 'ENOENT') return `${tool}: not installed`;
   if (r.error === 'ETIMEDOUT') return `${tool}: no answer in time`;
+  if (typeof r.error === 'string' && r.error) return `${tool}: no answer (${oneLine(r.error, 40)})`;
   return `${tool}: no answer (not installed, or timed out)`;
 }
 

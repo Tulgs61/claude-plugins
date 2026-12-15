@@ -42,7 +42,7 @@ or setting the marker. Read and write files by their absolute paths instead.
    - base the recorded state on commands you run, and leave out forge checks when neither `gh` nor
      `glab` is installed;
    - keep secrets and customer data out, and leave the file uncommitted.
-3. **Set the marker.** Run the bare command in the shell's current directory, which is the session's
+3. **Set the marker.** Run this command, with no directory argument, in the shell's current directory, which is the session's
    project directory. Do not `cd` anywhere first, not to the root from step 2 and not to any other
    path printed by git or another tool: the script must work from the session's own directory, or
    it may arm the marker for a different repository.

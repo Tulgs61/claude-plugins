@@ -354,7 +354,13 @@ function buildContext(input) {
       } catch (err) {
         parts.push(`The /fresh handover at ${handover} could not be read (${(err && err.code) || 'read error'}), so it was not loaded.`);
       }
-      if (text !== null) return freshContext(handover, text);
+      if (text !== null) {
+        try {
+          return freshContext(handover, text);
+        } catch (err) {
+          parts.push(`The /fresh handover at ${handover} could not be prepared (${(err && err.code) || 'error'}), so it was not loaded.`);
+        }
+      }
     }
   }
 
