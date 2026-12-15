@@ -148,11 +148,16 @@ const countDesc = node => node.children.reduce((s, c) => s + 1 + countDesc(c), 0
  */
 export function resolve(doc, target, expect) {
   const r = find(doc, target);
-  if ('node' in r && expect != null && cleanText(expect) && cleanText(r.node.text) !== cleanText(expect)) {
+  // The entry's text may be compared as Claude was shown it (capped, fences rewritten) or in full.
+  if ('node' in r && expect != null && cleanText(expect) && !sameEntryText(r.node.text, expect)) {
     return { error: `the entry at ${r.node.path} is now "${label(r.node.text)}", not "${label(expect)}": the list changed, read it again` };
   }
   return r;
 }
+
+/** @param {string} raw @param {string} expect */
+const sameEntryText = (raw, expect) =>
+  cleanText(raw) === cleanText(expect) || cleanText(shown(raw)) === cleanText(shown(expect));
 
 /** @param {Doc} doc @param {string} target @returns {{ node: Node } | { error: string }} */
 function find(doc, target) {
@@ -357,8 +362,10 @@ export function parseGithub(json, tokens) {
   const out = {};
   for (const token of tokens) {
     if (!token.startsWith('#')) continue;
-    if (!(`n${token.slice(1)}` in repo)) continue;
-    const node = repo[`n${token.slice(1)}`];
+    // The query asks by number (`#007` as `n7`), so the answer is read the same way.
+    const key = `n${Number(token.slice(1))}`;
+    if (!(key in repo)) continue;
+    const node = repo[key];
     if (!node) {
       out[token] = { kind: 'issue', state: 'missing' };
       continue;
@@ -417,6 +424,28 @@ export function parseGitlab(json, token) {
 }
 
 /** A link is finished when its PR merged or its issue closed as done. @param {Status | undefined} s */
+/** An HTTP 404 answer from glab, not just any "404" in its message (an issue number, a URL). */
+const GITLAB_NOT_FOUND = /\b404 Not Found\b|\bHTTP 404\b/i;
+/** Whether glab's output (stderr and stdout) says the issue or merge request does not exist. @param {string} text */
+export const gitlabNotFound = text => GITLAB_NOT_FOUND.test(String(text ?? ''));
+
+/**
+ * The statuses after a refresh: a complete answer replaces the old ones; a partial one (an error,
+ * a deadline, a cap) keeps the old status of every token it did not answer, so chips do not vanish.
+ * Tokens no longer in the list are dropped either way.
+ * @param {Record<string, Status>} old @param {Record<string, Status>} next @param {string[]} tokens
+ * @param {boolean} complete @returns {Record<string, Status>}
+ */
+export function mergeStatuses(old, next, tokens, complete) {
+  /** @type {Record<string, Status>} */
+  const out = {};
+  for (const token of tokens) {
+    if (token in next) out[token] = next[token];
+    else if (!complete && token in old) out[token] = old[token];
+  }
+  return out;
+}
+
 export const linkDone = s => !!s && (s.state === 'merged' || (s.kind === 'issue' && s.state === 'closed'));
 
 /**

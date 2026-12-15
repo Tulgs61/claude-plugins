@@ -45,7 +45,7 @@
       "name": "topics-list",
       "source": "./plugins/topics-list",
       "description": "A foldable topics list per repository (TOPICS.md) that you and Claude both keep. It shows in a side panel and /topics, with live GitHub and GitLab issue and PR state, and entries tick themselves when their PRs merge.",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "category": "productivity",
       "tags": [
         "topics",

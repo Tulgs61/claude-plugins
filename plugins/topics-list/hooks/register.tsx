@@ -11,6 +11,9 @@ const TOOL = 'mcp__topics-list__topics'
 const FILE_POLL_MS = 2000
 const STATUS_POLL_MS = 5 * 60 * 1000
 const MAX_GITLAB_LINKS = 40
+// GitLab has no batch lookup: this many calls at once, and no new call after the deadline.
+const GITLAB_CONCURRENCY = 4
+const GITLAB_DEADLINE_MS = 30000
 
 const INITIAL: TopicsView = {
   text: null,
@@ -203,6 +206,7 @@ async function refreshNow($: $) {
       return
     }
     let note: string | null = null
+    let complete = true
     const next: Record<string, TopicsStatus> = {}
     if (info.forge === 'github') {
       const query = core.githubQuery(tokens)
@@ -222,24 +226,54 @@ async function refreshNow($: $) {
           note = core.githubProblem(json)
           Object.assign(next, core.parseGithub(json, tokens))
         }
+        if (note) complete = false
+      }
+      const numbers = new Set(tokens.filter(t => t.startsWith('#')).map(t => Number(t.slice(1)))).size
+      if (numbers > core.MAX_LINKS) {
+        complete = false
+        note ??= `Only the first ${core.MAX_LINKS} of ${numbers} links are looked up.`
       }
     } else {
-      for (const token of tokens.slice(0, MAX_GITLAB_LINKS)) {
-        const r = await run($, ['glab', 'api', core.gitlabPath(info.path, token), '--hostname', info.host])
-        if (r.exitCode === 0) {
-          try {
-            next[token] = core.parseGitlab(JSON.parse(r.stdout), token)
-          } catch {
-            note = 'glab: unreadable answer'
+      const asked = tokens.slice(0, MAX_GITLAB_LINKS)
+      const started = Date.now()
+      let index = 0
+      let failed = false
+      let late = 0
+      const worker = async () => {
+        while (!failed && index < asked.length) {
+          if (Date.now() - started > GITLAB_DEADLINE_MS) {
+            late = asked.length - index
+            index = asked.length
+            return
           }
-        } else if (/404/.test(r.stderr + r.stdout)) next[token] = core.parseGitlab(null, token)
-        else {
-          note = `glab: ${firstLine(r.stderr) || 'failed'}`
-          break
+          const token = asked[index++]
+          const r = await run($, ['glab', 'api', core.gitlabPath(info.path, token), '--hostname', info.host])
+          if (r.exitCode === 0) {
+            try {
+              next[token] = core.parseGitlab(JSON.parse(r.stdout), token)
+            } catch {
+              note = 'glab: unreadable answer'
+              complete = false
+            }
+          } else if (core.gitlabNotFound(`${r.stderr}\n${r.stdout}`)) next[token] = core.parseGitlab(null, token)
+          else if (!failed) {
+            failed = true
+            note = `glab: ${firstLine(r.stderr) || 'failed'}`
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(GITLAB_CONCURRENCY, asked.length) }, worker))
+      if (failed) complete = false
+      if (late > 0) {
+        complete = false
+        note ??= `GitLab answered too slowly: ${late} links were not looked up this time.`
+      }
+      if (tokens.length > asked.length) {
+        complete = false
+        note ??= `Only the first ${MAX_GITLAB_LINKS} of ${tokens.length} links are looked up.`
+      }
     }
-    statuses = next
+    statuses = core.mergeStatuses(statuses, next, tokens, complete)
     await sync($, { note })
     await autoTick($)
   }
