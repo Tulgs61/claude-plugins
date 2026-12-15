@@ -12,6 +12,7 @@ const GUARD = fileURLToPath(new URL('../hooks/dispatch-guard.js', import.meta.ur
 
 const FILES = {
   reviewer: '../agents/reviewer.md',
+  relay: '../agents/relay.md',
   'task-implementer': '../agents/task-implementer.md',
   dispatch: '../skills/dispatch/SKILL.md',
   'tasks-run': '../skills/tasks-run/SKILL.md',
@@ -21,6 +22,7 @@ const FILES = {
 // The fields each file must carry with exactly these values, beyond name and description.
 const FIXED = {
   reviewer: { model: 'opus', maxTurns: '40', tools: 'Read, Grep, Glob, Bash' },
+  relay: { model: 'haiku', maxTurns: '60', tools: 'Bash' },
   'task-implementer': { model: 'opus', maxTurns: '120' },
   dispatch: {},
   'tasks-run': {},

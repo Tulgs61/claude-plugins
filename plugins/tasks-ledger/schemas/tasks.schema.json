@@ -12,7 +12,8 @@
       "additionalProperties": false,
       "properties": {
         "implementer": { "type": "string", "pattern": "^[A-Za-z0-9:_-]{1,64}$" },
-        "reviewer": { "type": "string", "pattern": "^[A-Za-z0-9:_-]{1,64}$" }
+        "reviewer": { "type": "string", "pattern": "^[A-Za-z0-9:_-]{1,64}$" },
+        "relay": { "type": "string", "pattern": "^[A-Za-z0-9:_-]{1,64}$", "description": "Agent type of the helper relay; default is the plain workflow subagent." }
       }
     },
     "baseBranch": { "type": "string", "description": "Branch that tasks without prerequisites start from." },
@@ -30,6 +31,12 @@
       "minimum": 1,
       "maximum": 16,
       "description": "How many tasks the engine runs at once; 3 when absent."
+    },
+    "verifyParallel": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "description": "How many of the workflow's own verify runs happen at once; 1 when absent. Merge checks and implementer runs are not counted."
     },
     "prs": { "type": "boolean" },
     "removeWorktreeAfterMerge": {

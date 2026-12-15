@@ -60,6 +60,7 @@ Required keys first, then optional ones; alphabetical within each group.
 | `script` | yes | absolute path of the helper |
 | `implementerAgent` | no | agent type; default `tasks-ledger:task-implementer` |
 | `reviewerAgent` | no | agent type; default `tasks-ledger:reviewer` |
+| `relayAgent` | no | agent type of the helper relay; default `tasks-ledger:relay`, `default` = the plain workflow subagent (added in 0.9.0) |
 | `takeover` | no | truthy: pass `takeover` to `prepare` |
 
 **Agent-type validation** (eng:188-221):

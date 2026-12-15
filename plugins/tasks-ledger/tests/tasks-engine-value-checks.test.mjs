@@ -29,11 +29,11 @@ async function runEngine(ledgerTasks, { answers = {}, review = GOOD_REVIEW } = {
     ...answers,
   };
   const agent = async (prompt, opts) => {
-    if (opts.agentType !== undefined && /^TASK: /.test(prompt)) {
+    if ((opts.agentType !== undefined && opts.agentType !== 'tasks-ledger:relay') && /^TASK: /.test(prompt)) {
       implementerPrompts.push(prompt);
       return 'done';
     }
-    if (opts.agentType !== undefined) {
+    if ((opts.agentType !== undefined && opts.agentType !== 'tasks-ledger:relay')) {
       reviewerPrompts.push(prompt);
       return review;
     }

@@ -73,8 +73,10 @@ export const GOOD_REVIEW = { verdict: 'verified', acceptance_met: true, scope_ok
 // the parts after the ledger path and of the call count). `relay(op, n, line)` turns the sealed
 // answer line of the n-th call of `op` into the stdout the ops agent hands back (default: as is).
 // `taskAgent(prompt, options)`, when given, answers every implementer and reviewer call instead of
-// the canned answers, so a test can hold agents open and count them.
-export async function runEngine(records, { answers = {}, relay = (_op, _n, line) => line, taskAgent, extraArgs = {} } = {}) {
+// the canned answers, so a test can hold agents open and count them. `opsGate(options)` runs before
+// every relay call and may throw, as the runtime does for an unknown agent type. A relay call is
+// told apart from a task agent by its answer schema (`stdout`), whatever its agent type.
+export async function runEngine(records, { answers = {}, relay = (_op, _n, line) => line, taskAgent, extraArgs = {}, opsGate = () => {} } = {}) {
   const run = new AsyncFunction('args', 'agent', 'phase', 'log', body);
   const opsLines = [];
   const prompts = [];
@@ -92,17 +94,18 @@ export async function runEngine(records, { answers = {}, relay = (_op, _n, line)
     ...answers,
   };
   const agent = async (prompt, options) => {
-    if (options.agentType !== undefined) {
+    if (!(options.schema && options.schema.properties && 'stdout' in options.schema.properties)) {
       prompts.push(prompt);
       if (taskAgent) return taskAgent(prompt, options);
       return /^TASK: /.test(prompt) ? 'done' : GOOD_REVIEW;
     }
+    opsGate(options);
     const line = opsCommand(prompt);
     opsLines.push(line);
     const [op, , ...rest] = line.replace(/"/g, '').replace(/ known \S+$/, '').split(' '); // known ids: rev 19
     counts[op] = (counts[op] || 0) + 1;
     opsCalls.push({ op, prompt, options });
-    const payload = canned[op] ? canned[op](...rest, counts[op]) : { ok: true };
+    const payload = canned[op] ? await canned[op](...rest, counts[op]) : { ok: true };
     return { stdout: relay(op, counts[op], sealed(payload), payload) };
   };
   const opsCalls = [];
