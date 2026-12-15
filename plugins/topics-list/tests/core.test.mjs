@@ -332,3 +332,43 @@ test('the tool name the docs give is the one the hooks module registers and list
     assert.deepEqual(names, [constant], `${doc} names the tool as registered`);
   }
 });
+
+test('#41: a zero-padded token gets the state of its number', () => {
+  const json = { data: { repository: { n7: { __typename: 'Issue', state: 'CLOSED', stateReason: 'COMPLETED' } } } };
+  assert.deepEqual(core.parseGithub(json, ['#007', '#7']), {
+    '#007': { kind: 'issue', state: 'closed' },
+    '#7': { kind: 'issue', state: 'closed' },
+  });
+  assert.match(core.githubQuery(['#007']), /n7: issueOrPullRequest\(number: 7\)/);
+  assert.equal(core.gitlabPath('g/p', '#007'), 'projects/g%2Fp/issues/7');
+  assert.equal(core.gitlabPath('g/p', '!012'), 'projects/g%2Fp/merge_requests/12');
+});
+
+test('#41: only an HTTP 404 answer counts as not found', () => {
+  assert.equal(core.gitlabNotFound('glab: 404 Not Found (HTTP 404)'), true);
+  assert.equal(core.gitlabNotFound('ERROR: HTTP 404: {"message":"404 Not found"}'), true);
+  assert.equal(core.gitlabNotFound('glab: 401 Unauthorized: GET projects/g%2Fr/issues/404'), false);
+  assert.equal(core.gitlabNotFound('glab: 500 Internal Server Error (request id 40412)'), false);
+  assert.equal(core.gitlabNotFound(''), false);
+});
+
+test('a partial refresh keeps the old states it did not answer; a complete one replaces them', () => {
+  const old = { '#1': { kind: 'issue', state: 'open' }, '#2': { kind: 'pr', state: 'open' }, '#9': { kind: 'issue', state: 'open' } };
+  const next = { '#1': { kind: 'issue', state: 'closed' } };
+  assert.deepEqual(core.mergeStatuses(old, next, ['#1', '#2'], false), {
+    '#1': { kind: 'issue', state: 'closed' },
+    '#2': { kind: 'pr', state: 'open' },
+  });
+  assert.deepEqual(core.mergeStatuses(old, next, ['#1', '#2'], true), { '#1': { kind: 'issue', state: 'closed' } });
+});
+
+test('expect matches an entry over 200 characters or with a fence as it was shown', () => {
+  const long = 'x'.repeat(260);
+  const doc = core.parse(`- [ ] ${long}\n- [ ] run \`\`\`make\`\`\` first\n`);
+  assert.ok('node' in core.resolve(doc, '1', core.shown(long)), 'capped text');
+  assert.ok('node' in core.resolve(doc, '1', long), 'full text');
+  assert.ok('node' in core.resolve(doc, '2', core.shown('run ```make``` first')), 'rewritten fence');
+  assert.ok('error' in core.resolve(doc, '1', 'something else'), 'a different entry is still refused');
+  const twin = core.parse(`- [ ] ${'p'.repeat(199)}B tail of the second\n`);
+  assert.ok('error' in core.resolve(twin, '1', `${'p'.repeat(199)}A completely different tail`), 'a full expect for a twin prefix is refused');
+});

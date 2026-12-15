@@ -87,7 +87,6 @@ test('parity: parseRemote agrees', () => {
   }
 });
 
-// Zero-padded tokens (#012) are left out of the state checks: the topics side looks them up by text and misses them.
 // The kind-independent part of what the topics list shows for a link.
 const word = s => core.chip({ kind: s.kind, state: s.state }).replace(/^PR /, '');
 
@@ -118,7 +117,7 @@ const GITHUB_ANSWERS = [
 
 for (const [i, answer] of GITHUB_ANSWERS.entries()) {
   test(`parity: GitHub answer ${i + 1} gives the state words the topics list shows`, () => {
-    const tokens = ['#1', '#2', '#3'];
+    const tokens = ['#1', '#2', '#3', '#002'];
     const exec = () => ({ status: 0, stdout: JSON.stringify(answer) });
     const { states } = tl.fetchStates(tokens, { url: 'git@github.com:acme/widgets.git', hosts: '' }, exec);
     const coreStates = core.parseGithub(answer, tokens);
@@ -144,3 +143,14 @@ for (const [i, answer] of GITLAB_ANSWERS.entries()) {
     for (const t of tokens) assert.equal(states[t], word(core.parseGitlab(answer[t], t)), t);
   });
 }
+
+test('parity: a zero-padded token asks GitLab for the same path on both sides', () => {
+  for (const token of ['#007', '!012', '#7']) {
+    const asked = [];
+    tl.fetchStates([token], { url: 'git@gitlab.com:group/proj.git', hosts: '' }, (cmd, args) => {
+      asked.push(args[1]);
+      return { status: 0, stdout: JSON.stringify({ state: 'opened' }) };
+    });
+    assert.deepEqual(asked, [core.gitlabPath('group/proj', token)], token);
+  }
+});

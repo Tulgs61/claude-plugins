@@ -514,6 +514,20 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## topics-list
 
+### [0.2.2] - 2026-12-15
+
+#### Fixed
+
+- A zero-padded token such as `#007` now gets the state of issue 7 on GitHub and GitLab (#41).
+- On GitLab, only an HTTP 404 answer marks a link as not found. Before, any `404` in glab's output
+  did, such as an issue number in an error message (#41).
+- A refresh that fails or stops early keeps the states it could not look up, instead of clearing
+  every chip until the next refresh. Only states the refresh did fetch can auto-tick an entry.
+- GitLab links are looked up 4 at a time, and no new lookup starts after 30 seconds. A note says
+  when that limit or the 40-link cap left links out; GitHub notes its 100-link cap the same way.
+- The `expect` guard of the topics tool accepts an entry's text as it was shown (capped at 200
+  characters, code fences rewritten), so long entries are no longer always refused.
+
 ### [0.2.1] - 2026-12-09
 
 #### Changed

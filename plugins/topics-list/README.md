@@ -105,8 +105,11 @@ other host the panel says so and shows links without state. Links are tokens in 
 
 States are fetched at session start, every 5 minutes, and whenever you run `/topics` or press the
 panel's `↻`: one GraphQL call for the first 100 GitHub links, one `glab api` call per GitLab link (the
-first 40). Without an authenticated
-`gh` or `glab`, or without a matching remote, the panel shows the links without state and says why.
+first 40, four at a time; no new lookup starts after 30 seconds). A refresh that fails or stops early
+keeps the last known state of the links it did not reach, and only states it did fetch can tick an
+entry. Without an
+authenticated `gh` or `glab`, or without a matching remote, the panel shows the links without state and
+says why.
 
 **Auto-tick.** An open entry whose links are all finished (a PR merged, an issue closed) is ticked, and
 a toast says so. A GitHub issue closed as "not planned" or a PR closed without merging does not count. If you reopen an auto-ticked entry, it stays open: the same links never tick it twice.
