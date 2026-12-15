@@ -153,7 +153,16 @@ function parseRemote(url) {
 /** Runs a command without a shell. `stderr` is extra: callers may only rely on status and stdout. */
 function defaultExec(cmd, args) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 10000, windowsHide: true });
-  return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
+  const error = r.error && r.error.code ? r.error.code : r.signal ? `SIG:${r.signal}` : null;
+  return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', error };
+}
+
+/** Why a child gave no exit status: `ENOENT` (not installed), a timeout, or unknown. */
+function noAnswer(tool, r) {
+  if (r.error === 'ENOENT') return `${tool}: not installed`;
+  if (r.error === 'ETIMEDOUT') return `${tool}: no answer in time`;
+  if (typeof r.error === 'string' && r.error) return `${tool}: no answer (${oneLine(r.error, 40)})`;
+  return `${tool}: no answer (not installed, or timed out)`;
 }
 
 /**
@@ -277,6 +286,8 @@ const STATE = /^(open|closed|merged|not planned|not found|\?)$/;
 const TOKEN = /^[#!]\d{1,7}$/;
 /** An HTTP 404 answer from glab, not just any "404" in its message (an issue number, a URL). */
 const NOT_FOUND = /\b404 Not Found\b|\bHTTP 404\b/i;
+/** GitLab has no batch lookup: no new call starts once a refresh has run this long. */
+const GITLAB_DEADLINE_MS = 30000;
 /** Tokens listed per line at most; more end the line with ` · +<N> more`. */
 const MAX_LISTED = 100;
 const MORE_TAIL = / · \+\d+ more$/;
@@ -330,7 +341,7 @@ function fromGithub(list, info, exec) {
     // Always named, so gh never picks a host from its own configuration or the environment.
     args.push('--hostname', info.host);
     const r = exec('gh', args) || {};
-    if (r.status === null || r.status === undefined) note = 'gh: no answer (not installed, or timed out)';
+    if (r.status === null || r.status === undefined) note = noAnswer('gh', r);
     else {
       // gh exits non-zero when one of the numbers does not exist but still prints the rest.
       let json = null;
@@ -361,10 +372,17 @@ function gitlabState(j, token) {
   return state === 'opened' ? 'open' : 'closed';
 }
 
-function fromGitlab(list, info, exec) {
+function fromGitlab(list, info, exec, now = Date.now) {
   const states = {};
   let note = null;
-  for (const token of list.slice(0, MAX_GITLAB_LINKS)) {
+  const asked = list.slice(0, MAX_GITLAB_LINKS);
+  const started = now();
+  for (let i = 0; i < asked.length; i++) {
+    if (now() - started > GITLAB_DEADLINE_MS) {
+      note = `glab answered too slowly: ${asked.length - i} links were not asked`;
+      break;
+    }
+    const token = asked[i];
     const r = exec('glab', ['api', gitlabPath(info.path, token), '--hostname', info.host]) || {};
     if (r.status === 0) {
       try {
@@ -376,7 +394,7 @@ function fromGitlab(list, info, exec) {
       states[token] = gitlabState(null, token);
     } else {
       note = r.status === null || r.status === undefined
-        ? 'glab: no answer (not installed, or timed out)'
+        ? noAnswer('glab', r)
         : `glab: ${firstLine(r.stderr) || firstLine(r.stdout) || 'failed'}`;
       break;
     }
@@ -390,7 +408,7 @@ function fromGitlab(list, info, exec) {
  * `remote` is `{ url, hosts }`: the origin URL and the --hosts value. Tokens left out of `states`
  * are unknown; `note` says why, when it is not just a number the forge does not have.
  */
-function fetchStates(tokens, remote, exec = defaultExec) {
+function fetchStates(tokens, remote, exec = defaultExec, now = Date.now) {
   const list = unique((tokens || []).filter(t => TOKEN.test(t)));
   if (!list.length) return { states: {}, note: null };
   const r = typeof remote === 'string' ? { url: remote, hosts: '' } : remote || {};
@@ -399,7 +417,7 @@ function fetchStates(tokens, remote, exec = defaultExec) {
   if (!hostAllowed(info.host, r.hosts)) {
     return { states: {}, note: `${info.host} is not an allowed forge host; add it to the session-handover plugin's forgeHosts option to ask it` };
   }
-  return info.forge === 'github' ? fromGithub(list, info, exec) : fromGitlab(list, info, exec);
+  return info.forge === 'github' ? fromGithub(list, info, exec) : fromGitlab(list, info, exec, now);
 }
 
 /** `#33 open · #36 merged`; a token without a known state is `?`; past 100 tokens, `+<N> more`. */

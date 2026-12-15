@@ -1,6 +1,6 @@
 {
   "name": "tulgs61-plugins",
-  "description": "Claude Code plugins for session continuity (session-handover), delegated, reviewed task runs (tasks-ledger), picking UI variants by clicking in a local mockup page (mockup-loop) and a shared, foldable topics list per repository (topics-list).",
+  "description": "Claude Code plugins for session continuity (session-handover), delegated, reviewed task runs (tasks-ledger), picking UI variants by clicking, inline in the chat, as an artifact or in a local page (mockup-loop) and a shared, foldable topics list per repository (topics-list).",
   "owner": {
     "name": "Tulgs61"
   },
@@ -9,7 +9,7 @@
       "name": "session-handover",
       "source": "./plugins/session-handover",
       "description": "Carries work across Claude Code sessions through one HANDOVER.md per repository. /handover writes it, /pickup continues from it after a drift check, /fresh carries your next prompt across /clear, and a SessionStart hook re-injects it after /fresh.",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "category": "productivity",
       "tags": [
         "handover",
@@ -32,8 +32,8 @@
     {
       "name": "mockup-loop",
       "source": "./plugins/mockup-loop",
-      "description": "Lets you pick UI variants by clicking instead of describing them. Claude renders the variants side by side in a local page on 127.0.0.1, builds the next round from your click, and implements the chosen design 1:1.",
-      "version": "0.1.1",
+      "description": "Lets you pick UI variants by clicking instead of describing them. Claude shows the variants side by side, inline in the chat, as a private artifact for larger mockups, or in a local page on 127.0.0.1, builds the next round from your pick, and implements the chosen design 1:1.",
+      "version": "0.2.0",
       "category": "design",
       "tags": [
         "mockup",
@@ -45,7 +45,7 @@
       "name": "topics-list",
       "source": "./plugins/topics-list",
       "description": "A foldable topics list per repository (TOPICS.md) that you and Claude both keep. It shows in a side panel and /topics, with live GitHub and GitLab issue and PR state, and entries tick themselves when their PRs merge.",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "category": "productivity",
       "tags": [
         "topics",

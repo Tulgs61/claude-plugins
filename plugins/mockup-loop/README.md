@@ -1,9 +1,12 @@
 # mockup-loop
 
-Pick UI variants by clicking. For a visual decision with several plausible variants, Claude renders all of
-them side by side in one local page, you click the one that fits, Claude builds the next round from your
-pick, the page reloads itself, and the loop repeats until the design fits. Then Claude implements it 1:1 in
-your project.
+Pick UI variants by clicking. For a visual decision with several plausible variants, Claude shows all of
+them side by side, you click the one that fits, Claude builds the next round from your pick, and the loop
+repeats until the design fits. Then Claude implements it 1:1 in your project.
+
+Where the variants appear depends on the client and the size of the mockup (see
+[Surfaces](#surfaces)): inline in the chat, as a private artifact for larger mockups, or in a local page on
+`127.0.0.1` when neither fits.
 
 ## Install
 
@@ -15,17 +18,19 @@ your project.
 ## Requirements
 
 - Claude Code with plugin support. The plugin has no hooks, so it needs no particular version.
-- Node.js on `PATH`. Only built-ins are used; nothing is installed from npm.
-- A browser on the same machine as Claude Code (the page is served on `127.0.0.1`).
+- For the inline widget: a client that renders widgets in the chat, such as the Claude desktop app.
+- For artifacts: the artifact tools connected to the session.
+- For the local loop: Node.js on `PATH` (only built-ins are used; nothing is installed from npm) and a
+  browser on the same machine as Claude Code (the page is served on `127.0.0.1`).
 - Optional: a browser tool in the session, so Claude can send screenshots and verify the final result.
 
 ## Skills and commands
 
 | Component | What it does |
 |---|---|
-| `/mockup-loop:click-loop [what to design]` | The skill. Runs the loop: writes the variants page, starts the local server and a waiter in background mode, reads your pick, writes the next round, and at the end implements the chosen design and cleans up. Claude also invokes it on phrases such as "show me variants" or "let me pick". |
-| [`scripts/click-loop.mjs`](scripts/click-loop.mjs) | One CLI with five commands: `init`, `round`, `serve`, `wait`, `stop`. Node built-ins only. The skill calls it via `${CLAUDE_PLUGIN_ROOT}`. |
-| [`scripts/loop-client.js`](scripts/loop-client.js) | The client helper, served as `/__loop.js`. A mockup page includes it and calls `pick('<id>', '<optional note>')`. |
+| `/mockup-loop:click-loop [what to design]` | The skill. Chooses the surface, shows the variants, reads your pick, builds the next round, and at the end implements the chosen design and cleans up. Claude also invokes it on phrases such as "show me variants" or "let me pick". |
+| [`scripts/click-loop.mjs`](scripts/click-loop.mjs) | Local loop only. One CLI with five commands: `init`, `round`, `serve`, `wait`, `stop`. Node built-ins only. The skill calls it via `${CLAUDE_PLUGIN_ROOT}`. |
+| [`scripts/loop-client.js`](scripts/loop-client.js) | Local loop only. The client helper, served as `/__loop.js`. A mockup page includes it and calls `pick('<id>', '<optional note>')`. |
 
 No hooks, no MCP server, no `bin/` directory. Nothing runs unless the skill is invoked.
 
@@ -35,7 +40,23 @@ Example:
 /mockup-loop:click-loop the empty state of the inbox page
 ```
 
-## How the loop runs
+## Surfaces
+
+A surface you name wins ("do it as an artifact", "use the local page"). Otherwise the skill picks one
+surface per loop, the first that fits:
+
+| Surface | When | How a pick reaches Claude |
+|---|---|---|
+| Inline widget | The variants fit the chat's width: a component, card, header, empty state, colour or spacing treatment. | Each variant has a `Pick` button that puts `click-loop r<round>-<letter>` in your message box; you send it. |
+| Artifact | A larger mockup (a full page or screen, a flow, a responsive layout, one that needs the project's CSS, fonts or images), or any mockup when the session has artifact tools but no widget tool. | Claude publishes one private artifact and republishes it each round (the link stays the same). You pick with buttons in the chat, or by answering with the letter. |
+| Local loop | No earlier row fits: no widget or artifact tools, a large mockup with only the widget tool, files that must stay on this machine. Also when you want rounds without pressing send. | You click in the local page; a background waiter wakes Claude. |
+
+The widget cannot load project files (its page only reaches a fixed list of public CDNs), so Claude writes
+tokens, fonts and icons into the page. An artifact uploads its files to your claude.ai account, private to
+you until you share it, so Claude asks once per loop before the first upload unless you already chose a
+surface. Mockup data is invented, never copied from fixtures, seeds or databases.
+
+## How the local loop runs
 
 1. `init` creates a loop directory under the OS temp directory (`click-loop-XXXXXX`) with a `.click-loop`
    marker and `round.txt` = `1`, and prints its native absolute path. Claude reuses that path literally in
@@ -83,19 +104,34 @@ None. The plugin has no settings.
 
 ## Files it writes
 
-- A loop directory under the OS temp directory (`click-loop-XXXXXX`), made by `init`: the `.click-loop`
+- Inline widget: nothing on disk.
+- Artifact: one private artifact in your claude.ai account, updated each round. It stays after the loop;
+  Claude deletes it only when you ask. A mockup with extra files is staged in a temporary directory that is
+  deleted at the end of the loop.
+- Local loop: a loop directory under the OS temp directory (`click-loop-XXXXXX`), made by `init`: the `.click-loop`
   marker, `round.txt`, the `index.html` Claude writes for each round, `picks.jsonl` with the picks and,
   while the server runs, `server.json`. `stop --clean` deletes the directory at the end of the loop.
 - The chosen design, implemented by Claude in your project at the end of the loop, like any other edit.
 
 ## Limitations
 
-- The page is served on `127.0.0.1` only, so the browser must run on the same machine as Claude Code.
+- The inline widget needs a client that renders widgets, and you press send after each pick. It cannot load
+  local files.
+- An artifact cannot report a click back to the session, so the pick comes through the chat.
+- The local page is served on `127.0.0.1` only, so the browser must run on the same machine as Claude Code.
   There is no LAN or remote mode.
 - The server exits after 30 idle minutes and after 4 hours in any case; `wait` gives up after 600 s by
   default, and Claude then asks in chat or waits again.
 
 ## Security
+
+- **Inline widget and artifact.** Neither runs anything on your machine. An artifact uploads the mockup and
+  its assets to your claude.ai account, private to you until you share it. Claude asks before the first
+  upload of a loop, invents mockup data instead of copying records, and keeps secrets, customer data and
+  assets you said must stay local out of artifacts by using the local loop instead. A pick's note is
+  treated as data, as below.
+
+The rest of this section is about the local loop.
 
 - **Loopback only.** The server binds `127.0.0.1` and nothing else; it is not reachable from your network.
   There is no LAN or remote mode.

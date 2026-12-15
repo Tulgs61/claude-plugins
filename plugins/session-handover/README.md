@@ -66,7 +66,10 @@ repository it is the `cwd` itself.
 the file system's canonical spelling (on macOS this also fixes letter case). Exactly one marker is
 written. The hook looks under both the root as the session sees it and that resolved root, so a
 `/clear` through a symlinked path finds the marker as well.
-Nothing is written into the repository. The `/fresh` skill runs it from the installed plugin via `${CLAUDE_PLUGIN_ROOT}`.
+Nothing is written into the repository. The `/fresh` skill runs it from the installed plugin via `${CLAUDE_PLUGIN_ROOT}`
+as `fresh-marker.js --handover <file>`: the script arms the marker only when the repository root's
+`HANDOVER.md` is that very file (compared by file identity, so another spelling of the same path
+matches) and exits 3 otherwise, arming nothing. A usage error exits 2.
 
 The temp directory can be shared with other local users (for example `/tmp` on a multi-user Linux
 machine), so the marker is treated as untrusted input:

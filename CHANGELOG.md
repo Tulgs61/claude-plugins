@@ -9,6 +9,21 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.2] - 2026-12-15
+
+#### Fixed
+
+- After `/fresh` and `/clear`, a `HANDOVER.md` that cannot be read no longer ends in silence: the
+  session is told the handover was not loaded and to run `/pickup`.
+- The `## Topics` facts stop asking GitLab after 30 seconds per run and say how many links were left
+  out. A missing `gh` or `glab` and a timeout are now told apart.
+
+#### Changed
+
+- `/fresh` checks that the marker belongs to the handover it just wrote inside the script
+  (`fresh-marker.js --handover <file>`, by file identity), instead of having Claude compose a
+  quoted `test -ef` command. A different file arms nothing and exits 3.
+
 ### [0.3.1] - 2026-12-09
 
 #### Changed
@@ -495,6 +510,22 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## mockup-loop
 
+### [0.2.0] - 2026-12-15
+
+#### Added
+
+- `/mockup-loop:click-loop` can show small mockups inline in the chat, in a client that renders
+  widgets, with `Pick` buttons that put the pick in your message box.
+- Larger mockups (full pages, flows, several files) can become one private artifact, republished
+  each round so the link stays the same. Claude asks once per loop before the first upload, and
+  mockup data is invented, never copied from fixtures, seeds or databases.
+
+#### Changed
+
+- The local page on `127.0.0.1` is no longer the only surface: it is used when the other two do not
+  fit, such as terminal sessions, files that must stay on your machine, or rounds without pressing
+  send. A surface you name always wins.
+
 ### [0.1.1] - 2026-12-09
 
 #### Changed
@@ -516,6 +547,20 @@ version `<version>` is tagged `<name>--v<version>`.
 - No hooks: nothing runs unless the skill is invoked.
 
 ## topics-list
+
+### [0.2.2] - 2026-12-15
+
+#### Fixed
+
+- A zero-padded token such as `#007` now gets the state of issue 7 on GitHub and GitLab (#41).
+- On GitLab, only an HTTP 404 answer marks a link as not found. Before, any `404` in glab's output
+  did, such as an issue number in an error message (#41).
+- A refresh that fails or stops early keeps the states it could not look up, instead of clearing
+  every chip until the next refresh. Only states the refresh did fetch can auto-tick an entry.
+- GitLab links are looked up 4 at a time, and no new lookup starts after 30 seconds. A note says
+  when that limit or the 40-link cap left links out; GitHub notes its 100-link cap the same way.
+- The `expect` guard of the topics tool accepts an entry's text as it was shown (capped at 200
+  characters, code fences rewritten), so long entries are no longer always refused.
 
 ### [0.2.1] - 2026-12-09
 
