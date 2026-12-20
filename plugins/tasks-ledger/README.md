@@ -200,6 +200,35 @@ task (tasks that do not depend on it keep starting; its dependents stay `todo`).
 new starts at the first failure. `keepGoing` suits failures specific to one task; a shared one (a broken
 verify command, a failing helper) would block every independent task in turn.
 
+### Usage limits
+
+On a Claude subscription a run can reach the session (5-hour) or weekly limit while it works. Claude
+Code tells a workflow nothing about that limit: a subagent that hits it simply returns no answer. So when
+an implementer, reviewer or relay call gives no answer, the engine sends one tiny availability probe of
+the same agent type and model:
+
+- **The probe answers**: the failure was the call's own, and it is handled as before (the task blocks).
+- **The probe gets no answer either**: agents are unavailable. The run **pauses in place**: no task is
+  blocked and nothing is written. Every call that fails meanwhile joins the same wait. The engine probes
+  again every `limitProbeMinutes` (default 15, from 1 to 60) for up to `limitWaitMinutes` over the whole
+  run (default 240, from 0 to 300; 0 stops at once).
+- **Agents answer again**: the engine checks that the ledger's lock still names this run (`lock`), then
+  repeats the interrupted step. A helper command is repeated as is (a verify or merge that finished during
+  the wait keeps its result), and an agent gets its prompt again with a note that the worktree may hold
+  the interrupted attempt's work.
+- **The wait runs out** (usually a weekly limit): nothing new starts, running tasks pause instead of
+  blocking, and the engine records `runStatus: paused` with `finish paused`, which also frees the lock.
+  The result has `paused: true` and the paused task ids. When no agent is left to write even that, the
+  `tasks-run` skill records it with the helper on the next turn. `/tasks-run resume` then continues
+  cleanly: `prepare` turns `in_progress` tasks back into `todo`, `verified` ones are merged, and an
+  implementer is told about uncommitted work in its worktree. Where the session can schedule a message
+  to itself, the skill schedules that resume an hour later (at most twice in a row).
+
+An agent type or model that always gives no answer (for example a model the plan cannot use) looks
+the same as a per-model limit: the run then waits `limitWaitMinutes` and ends paused instead of
+blocking at once. The wait is capped at 300 minutes because the run lock goes stale after six hours. If another run took a
+stale lock during the wait, the engine stops without writing anything.
+
 A workflow's `agent()` call matches its agent type exactly (verified against Claude Code 2.1.265): a bare
 name such as `reviewer` reaches a project (`.claude/agents/`) or user (`~/.claude/agents/`) agent of that
 name and never this plugin's own agent. That is why the defaults are plugin-scoped. Pass a bare name such
@@ -256,7 +285,7 @@ tests/                       node:test suites
 The plugin has no settings of its own. A run is configured in its ledger and in the workflow args:
 `maxParallel`, `verifyParallel` and `removeWorktreeAfterMerge` at the top level of the ledger and
 `model` and `reviewModel` per task (see [How a run works](#how-a-run-works)); `implementerAgent`,
-`reviewerAgent`, `relayAgent` and `keepGoing` as workflow args (see [Using your own agents](#using-your-own-agents)); `prs: true` in
+`reviewerAgent`, `relayAgent`, `keepGoing`, `limitWaitMinutes` and `limitProbeMinutes` as workflow args (see [Using your own agents](#using-your-own-agents)); `prs: true` in
 the ledger only when you asked for PRs. A repository turns the verify gate on by committing
 `.claude/verify.cmd` and approving it (see [Hooks](#hooks) and [Security](#security)).
 

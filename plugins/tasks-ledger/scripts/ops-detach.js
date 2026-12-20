@@ -3,6 +3,8 @@
 // Bash tool's 10-minute limit cannot kill it half-way, and waits for it in slices shorter than that limit.
 //   node ops-detach.js start <out> <script> [args...]  runs `node <script> args...` detached; stdout and stderr go
 //                                                      to <out>, <out>.done holds its exit code once it ends
+//   node ops-detach.js resume <out> <script> [args...] as start, but keeps a result that is already there (the
+//                                                      engine's repeat of a command after a usage-limit pause)
 //   node ops-detach.js wait <out>                      waits up to 9 minutes; prints <out> when done, else PENDING
 // While the command runs, its runner touches <out>.beat every few seconds and removes it once <out>.done is written.
 // `start` creates the heartbeat exclusively: while one exists and is fresh it prints RUNNING and starts nothing, so a
@@ -21,8 +23,9 @@ const BEAT_MS = 5000;
 const STALE_MS = 60 * 1000;
 
 const [mode, out, ...rest] = process.argv.slice(2);
-if (!out || (mode !== 'start' && mode !== 'wait') || (mode === 'start' && !rest.length)) {
-  console.log('usage: ops-detach.js start <out> <script> [args...] | wait <out>');
+const starting = mode === 'start' || mode === 'resume';
+if (!out || (!starting && mode !== 'wait') || (starting && !rest.length)) {
+  console.log('usage: ops-detach.js start|resume <out> <script> [args...] | wait <out>');
   process.exit(1);
 }
 const done = `${out}.done`;
@@ -83,7 +86,14 @@ function moveStaleBeat() {
   return true;
 }
 
-if (mode === 'start') {
+// `resume`: the command finished while nobody waited for it (the engine was paused by a usage limit), so
+// its result is kept for the next `wait` instead of running the command again.
+if (mode === 'resume' && fs.existsSync(done)) {
+  console.log('DONE');
+  process.exit(0);
+}
+
+if (starting) {
   let ino = createBeat();
   if (ino === null && moveStaleBeat()) ino = createBeat();
   if (ino === null) {

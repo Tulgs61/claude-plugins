@@ -34,8 +34,8 @@ test('verify and merge run detached through ops-detach.js next to the helper; sh
   const { opsCalls } = await runEngine([task('T1')]);
   for (const c of opsCalls) {
     if (c.op === 'verify' || c.op === 'merge') {
-      assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" start "\/tmp\/ledger\.ops-(verify|merge)-T1\.out" "\/tmp\/tasks-git\.js" (verify|merge) "\/tmp\/ledger\.json" T1\n/);
-      assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" wait "\/tmp\/ledger\.ops-(verify|merge)-T1\.out"\n/);
+      assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" start "\/tmp\/ledger\.ops-(verify|merge)-T1-test1-\d+\.out" "\/tmp\/tasks-git\.js" (verify|merge) "\/tmp\/ledger\.json" T1\n/);
+      assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" wait "\/tmp\/ledger\.ops-(verify|merge)-T1-test1-\d+\.out"\n/);
     } else {
       assert.doesNotMatch(c.prompt, /ops-detach/);
     }
