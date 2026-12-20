@@ -474,9 +474,10 @@ const relayOptions = () => {
 // A helper call that waits out a usage limit: a command no relay answered runs again once agents answer
 // again. Every helper command is safe to repeat; a long one repeated after a wait keeps a result its
 // detached run finished during the wait (`ops-detach.js resume`).
-async function runOpsWaiting(command) {
+// `out`: the detached output file of a long command, when the caller repeats one call (a merge retry
+// joins the detached merge its first attempt started); otherwise a fresh one per call.
+async function runOpsWaiting(command, out = LONG_OPS.has(command.split(' ')[0]) ? detachedOut(command, ++longOpSeq) : null) {
   let repeat = false;
-  const out = LONG_OPS.has(command.split(' ')[0]) ? detachedOut(command, ++longOpSeq) : null;
   for (;;) {
     // Another run took the lock during a wait: this run writes nothing any more.
     if (lockLost) throw new AgentsUnavailable(pauseReason);
@@ -843,10 +844,13 @@ const mergeRetryable = answer =>
   !answer.locked;
 
 async function merge(t) {
-  let merged = await ops('merge', t.id);
+  // Both attempts share one detached output file, so the retry joins a merge that is still running.
+  const command = opsLine('merge', [t.id]);
+  const out = detachedOut(command, ++longOpSeq);
+  let merged = await serialised(() => runOpsWaiting(command, out));
   if (!merged.ok && mergeRetryable(merged)) {
     log(`${t.id}: merge failed (${merged.error || 'unknown error'}); trying once more`);
-    merged = await ops('merge', t.id);
+    merged = await serialised(() => runOpsWaiting(command, out));
   }
   if (!merged.ok) return block(t, `merge failed: ${merged.error || 'unknown error'}`);
   finishTask(t, 'merged', `merged @ ${merged.sha || '?'}`);

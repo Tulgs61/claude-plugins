@@ -315,3 +315,13 @@ test('the pause note is safe on a command line whatever the earlier failure said
   assert.match(result.stopped, /\$\(rm -rf ~\)/, 'the raw reason keeps the finding');
   assert.doesNotMatch(result.pauseNote.slice(1, -1), /[`$"\\]/);
 });
+
+test('a merge retry after no answer shares the detached output file of the first attempt', async () => {
+  const { opsCalls, result } = await runEngine([task('T1')], {
+    relay: (op, n, line) => (op === 'merge' && n <= 3 ? null : line),
+  });
+  assert.deepEqual(statusOf(result, 'T1'), ['merged']);
+  const outs = opsCalls.filter(c => c.op === 'merge').map(c => c.prompt.match(/ops-detach\.js" (?:start|resume) "([^"]+)"/)[1]);
+  assert.equal(outs.length, 4);
+  assert.equal(new Set(outs).size, 1, 'one output file for both merge attempts');
+});
