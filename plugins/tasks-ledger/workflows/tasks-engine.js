@@ -104,6 +104,23 @@ if (args.keepGoing !== undefined && typeof args.keepGoing !== 'boolean') {
   throw new Error('args.keepGoing must be true or false');
 }
 const keepGoing = args.keepGoing === true;
+// Usage limits. When agents stop answering (a subscription's session or weekly limit), the run pauses
+// in place: nothing is blocked or written, and a probe agent checks every `limitProbeMinutes` whether
+// agents answer again, for at most `limitWaitMinutes` over the whole run (0: stop at once). The cap
+// bounds how long the run lock can go without a refresh; after every wait the engine checks that the
+// lock still names this run before it writes anything (`lock`), and stops when it does not.
+const LIMIT_WAIT_MAX_MIN = 300;
+const LIMIT_WAIT_DEFAULT_MIN = 240;
+function minutesArg(key, fallback, min, max) {
+  const value = args[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`args.${key} must be a number from ${min} to ${max}`);
+  }
+  return value;
+}
+const limitWaitMs = minutesArg('limitWaitMinutes', LIMIT_WAIT_DEFAULT_MIN, 0, LIMIT_WAIT_MAX_MIN) * 60 * 1000;
+const limitProbeMs = minutesArg('limitProbeMinutes', 15, 1, 60) * 60 * 1000;
 
 // ---- helper calls ------------------------------------------------------------------------------
 
@@ -153,23 +170,25 @@ const OPS_SCHEMA = {
 
 const detachPath = `${scriptPath.replace(/\/[^/]*$/, '')}/ops-detach.js`;
 
-// The file a detached command writes its output to: next to the ledger, one per command and task.
-function detachedOut(command) {
+// The file a detached command writes its output to: next to the ledger, one per helper call (`seq`
+// counts this run's long calls), so a repeat after a usage-limit pause finds only its own result.
+let longOpSeq = 0;
+function detachedOut(command, seq) {
   const [name, , id] = command.split(' ');
-  return `${ledgerPath.replace(/\.json$/, '')}.ops-${name}-${String(id || 'run').replace(/[^A-Za-z0-9_-]/g, '')}.out`;
+  return `${ledgerPath.replace(/\.json$/, '')}.ops-${name}-${String(id || 'run').replace(/[^A-Za-z0-9_-]/g, '')}-${runId}-${seq}.out`;
 }
 
-function opsPrompt(command) {
-  if (LONG_OPS.has(command.split(' ')[0])) {
-    const out = detachedOut(command);
+// `repeat`: the command runs again after a usage-limit pause; a long one keeps a finished result.
+function opsPrompt(command, repeat = false, out = null) {
+  if (out !== null) {
     return [
       'You run one long shell command for an automated workflow and report its output.',
       '',
       'It can take up to two hours, longer than the Bash tool allows, so it runs detached. Step 1: run this',
-      'once, in the foreground, with the Bash tool, exactly as written (it prints STARTED or RUNNING and',
-      'returns at once):',
+      'once, in the foreground, with the Bash tool, exactly as written (it prints STARTED, RUNNING or DONE',
+      'and returns at once):',
       '',
-      `node "${detachPath}" start "${out}" "${scriptPath}" ${command}`,
+      `node "${detachPath}" ${repeat ? 'resume' : 'start'} "${out}" "${scriptPath}" ${command}`,
       '',
       'Step 2: run this in the foreground with the Bash tool and a timeout of 600000 ms, exactly as written.',
       'It waits up to 9 minutes. While it prints only PENDING, run it again, as often as needed (that is',
@@ -276,7 +295,7 @@ function serialised(fn) {
 }
 
 // An answer without a check, or one whose check fails, is a failed attempt, never an answer.
-async function runOps(command) {
+async function runOps(command, repeat = false, out = null) {
   const name = command.split(' ')[0];
   let altered = 0;
   for (let attempt = 1; attempt <= OPS_ATTEMPTS; attempt++) {
@@ -287,7 +306,7 @@ async function runOps(command) {
     const custom = relayType !== null && relayType !== RELAY_AGENT;
     try {
       const sized = custom ? {} : attempt < OPS_ATTEMPTS ? { model: OPS_MODEL, effort: OPS_EFFORT } : { model: OPS_LAST_MODEL };
-      result = await agent(opsPrompt(command), { schema: OPS_SCHEMA, ...typed, ...sized });
+      result = await agent(opsPrompt(command, repeat, out), { schema: OPS_SCHEMA, ...typed, ...sized });
     } catch (error) {
       const message = String((error && error.message) || error);
       // An agent type this session does not know (an older plugin install, or a custom type that is
@@ -318,14 +337,166 @@ async function runOps(command) {
       error: `helper answer was altered in transit: ${altered} of ${OPS_ATTEMPTS} relayed answers to ${name} failed their check`,
     };
   }
-  return { ok: false, error: `no answer from the helper after ${OPS_ATTEMPTS} attempts` };
+  // No relay answered at all: possibly a usage limit, which `runOpsWaiting` checks with a probe.
+  return { ok: false, unanswered: true, error: `no answer from the helper after ${OPS_ATTEMPTS} attempts` };
+}
+
+// ---- usage limits ------------------------------------------------------------------------------
+
+// Thrown once the run stops waiting for agents (the wait ran out, or the run lock was lost during it):
+// the run ends without blocking the task it was driving.
+class AgentsUnavailable extends Error {}
+
+// Error text of a usage or rate limit, for an agent call that throws instead of answering null.
+const LIMIT_TEXT = /usage limit|rate[ _]limit|\b429\b|hit your .{0,20}limit|limit reached|limit will reset/i;
+const PROBE_SCHEMA = {
+  type: 'object',
+  properties: { ok: { type: 'boolean' } },
+  required: ['ok'],
+  additionalProperties: false,
+};
+// The PROOF and BUDGET lines satisfy the dispatch guard when the probe goes to an implementer type.
+const PROBE_PROMPT = [
+  'Availability check for an automated workflow. Do not run any tool, read any file or start any work:',
+  'answer at once with ok set to true. Nothing else is asked of you.',
+  'PROOF: none, this is only an availability check',
+  'BUDGET: one answer, no tool calls',
+].join('\n');
+
+let pauseWait = null; // the shared wait in progress, if any: { key, promise } (promise: true = agents are back)
+let pauseReason = null; // why the run paused, while it waits or after it stopped waiting
+let waitedMs = 0; // timer time waited so far over the whole run
+let limitExhausted = false; // the run stopped waiting: nothing new starts, running tasks pause
+let lockLost = false; // another run took the lock during a wait: nothing is written any more
+let lockTaken = false; // prepare answered: from then on the run lock names this run
+let pauses = 0; // waits started so far
+
+// The agent type and model a probe stands for: a wait for one kind does not prove another kind answers
+// (a subscription has per-model weekly limits).
+const kindOf = options => JSON.stringify([(options && options.agentType) || null, (options && options.model) || null]);
+
+// Whether an agent of this kind answers now. Only `null` or a limit error counts as unavailable; any
+// other error (a hook that refuses the call, an unknown agent type) is a failure of its own, so the
+// call that triggered the probe keeps its old outcome instead of waiting for hours.
+async function probe(options) {
+  const { schema, label, ...rest } = options || {};
+  try {
+    return (await agent(PROBE_PROMPT, { ...rest, schema: PROBE_SCHEMA, label: 'availability probe' })) != null;
+  } catch (error) {
+    return !LIMIT_TEXT.test(String((error && error.message) || error));
+  }
+}
+
+const minutes = ms => Math.round(ms / 60000);
+
+// Before anything is written after a wait: does the run lock still name this run? Run directly, not
+// through the serialised helper path, which may hold a call that waits for this very wait.
+async function lockStillHeld() {
+  // Before prepare has answered this run holds no lock yet; a repeated prepare accepts its own.
+  if (!lockTaken) return true;
+  const answer = await runOps(opsLine('lock', [runId]));
+  if (answer.ok) return answer.held === true ? true : String(answer.holder || 'none');
+  if (answer.unanswered) return null; // agents gone again: keep waiting
+  log(`lock check after the wait failed: ${answer.error || 'unknown error'}; continuing`);
+  return true;
+}
+
+async function waitLoop(options) {
+  log(`${pauseReason}; pausing in place, probing every ${minutes(limitProbeMs)} min for up to ${minutes(limitWaitMs - waitedMs)} more min`);
+  while (waitedMs < limitWaitMs) {
+    const slice = Math.min(limitProbeMs, limitWaitMs - waitedMs);
+    await new Promise(resolve => setTimeout(resolve, slice));
+    waitedMs += slice;
+    if (!(await probe(options))) continue;
+    const held = await lockStillHeld();
+    if (held === null) continue;
+    if (held !== true) {
+      lockLost = true;
+      limitExhausted = true;
+      pauseReason = `${pauseReason}; the run lock went stale during the wait and now names ${cut(held, 64)}, so this run stops without writing`;
+      log(pauseReason);
+      return false;
+    }
+    log(`agents answer again after ${minutes(waitedMs)} min of waiting in total; continuing the run`);
+    pauseReason = null;
+    return true;
+  }
+  limitExhausted = true;
+  pauseReason = `${pauseReason}; agents still unavailable after ${minutes(waitedMs)} min of waiting`;
+  log(`${pauseReason}; stopping new work, nothing is blocked`);
+  return false;
+}
+
+// Where a call stands against the waits, taken right before the call starts.
+const pauseMark = () => ({ pauses, waiting: pauseWait !== null });
+
+// Called after a call got no answer. `mark` is pauseMark() from before the call. Returns false when
+// the failure was the call's own (no wait began or ran since the call started, and a probe of its
+// kind answers at once), true when the call should run again (agents of its kind answer again after a
+// wait), and throws AgentsUnavailable once the run stopped waiting. Every caller shares one wait.
+async function waitForAgents(options, what, mark) {
+  const kind = kindOf(options);
+  // A wait that began or ran during the call explains its failure: no probe decides it was its own.
+  let interrupted = mark.waiting || mark.pauses !== pauses || pauseWait !== null;
+  for (;;) {
+    if (limitExhausted) throw new AgentsUnavailable(pauseReason);
+    if (pauseWait !== null) {
+      const { key, promise } = pauseWait;
+      if (!(await promise)) throw new AgentsUnavailable(pauseReason);
+      interrupted = true;
+      if (key === kind) return true;
+      continue; // agents of the wait's kind answer again; check this call's own kind next
+    }
+    if (await probe(options)) return interrupted;
+    if (limitExhausted) throw new AgentsUnavailable(pauseReason);
+    if (pauseWait !== null) continue; // a wait began during the probe: join it
+    pauses++;
+    interrupted = true;
+    pauseReason = `agents unavailable at ${what}, most likely a usage limit`;
+    if (limitWaitMs - waitedMs <= 0) {
+      limitExhausted = true;
+      log(`${pauseReason}; ${limitWaitMs === 0 ? 'limitWaitMinutes is 0' : 'the wait budget is used up'}, so the run stops without waiting`);
+      throw new AgentsUnavailable(pauseReason);
+    }
+    const promise = waitLoop(options);
+    pauseWait = { key: kind, promise };
+    promise.finally(() => {
+      if (pauseWait !== null && pauseWait.promise === promise) pauseWait = null;
+    });
+  }
+}
+
+const relayOptions = () => {
+  const typed = relayType === null ? {} : { agentType: relayType };
+  return relayType !== null && relayType !== RELAY_AGENT ? typed : { ...typed, model: OPS_MODEL, effort: OPS_EFFORT };
+};
+
+// A helper call that waits out a usage limit: a command no relay answered runs again once agents answer
+// again. Every helper command is safe to repeat; a long one repeated after a wait keeps a result its
+// detached run finished during the wait (`ops-detach.js resume`).
+// `out`: the detached output file of a long command, when the caller repeats one call (a merge retry
+// joins the detached merge its first attempt started); otherwise a fresh one per call.
+async function runOpsWaiting(command, out = LONG_OPS.has(command.split(' ')[0]) ? detachedOut(command, ++longOpSeq) : null) {
+  let repeat = false;
+  for (;;) {
+    // Another run took the lock during a wait: this run writes nothing any more.
+    if (lockLost) throw new AgentsUnavailable(pauseReason);
+    const mark = pauseMark();
+    const answer = await runOps(command, repeat, out);
+    if (!answer.unanswered) return answer;
+    if (!(await waitForAgents(relayOptions(), `helper call ${command.split(' ')[0]}`, mark))) {
+      const { unanswered, ...rest } = answer;
+      return rest;
+    }
+    repeat = true;
+  }
 }
 
 const opsLine = (subcommand, rest) => [subcommand, `"${ledgerPath}"`, ...rest].join(' ');
 
 function ops(subcommand, ...rest) {
   const command = opsLine(subcommand, rest);
-  return subcommand === 'verify' ? limitedVerify(() => runOps(command)) : serialised(() => runOps(command));
+  return subcommand === 'verify' ? limitedVerify(() => runOpsWaiting(command)) : serialised(() => runOpsWaiting(command));
 }
 
 // `verify` runs outside the serialised helper path, at most `verifyParallel` at once (the ledger's
@@ -469,6 +640,7 @@ function implementerPrompt(t, place, failure, review = null) {
     'Stop and report instead of guessing when the change needs files outside the scope above, a',
     'schema or migration change, auth or payment code, or when the task is ambiguous.',
   ];
+  if (place.dirty === true) parts.push('', 'UNFINISHED WORK:', 'The worktree holds uncommitted changes from an earlier, interrupted attempt (a usage limit or a crash). Check `git status` and `git diff` there first: keep and finish what serves the outcome, drop the rest.');
   if (failure) {
     parts.push(
       '',
@@ -528,7 +700,32 @@ function reviewerPrompt(t, place, diffBase, verifyTail) {
 // ---- run ---------------------------------------------------------------------------------------
 
 phase('prepare');
-const prepared = await ops('prepare', runId, ...takeoverArgs);
+let prepared;
+try {
+  prepared = await ops('prepare', runId, ...takeoverArgs);
+} catch (error) {
+  if (!(error instanceof AgentsUnavailable)) throw error;
+  // Nothing has started; a prepare whose answer was lost may have taken the lock for this run id.
+  const stoppedBefore = oneLine(`paused before the start: ${error.message}; resume with /tasks-run resume`);
+  return {
+    blocked: [],
+    cleanup: null,
+    integration: null,
+    ledger: ledgerPath,
+    limitWaitedMinutes: minutes(waitedMs),
+    locked: lockLost,
+    pauseNote: quoteText(stoppedBefore),
+    paused: true,
+    pausedTasks: [],
+    pauses,
+    prs: null,
+    results: [],
+    runId,
+    stopped: stoppedBefore,
+    waiting: [],
+  };
+}
+lockTaken = prepared.ok === true;
 if (!prepared.ok) {
   return {
     locked: Boolean(prepared.locked),
@@ -647,10 +844,13 @@ const mergeRetryable = answer =>
   !answer.locked;
 
 async function merge(t) {
-  let merged = await ops('merge', t.id);
+  // Both attempts share one detached output file, so the retry joins a merge that is still running.
+  const command = opsLine('merge', [t.id]);
+  const out = detachedOut(command, ++longOpSeq);
+  let merged = await serialised(() => runOpsWaiting(command, out));
   if (!merged.ok && mergeRetryable(merged)) {
     log(`${t.id}: merge failed (${merged.error || 'unknown error'}); trying once more`);
-    merged = await ops('merge', t.id);
+    merged = await serialised(() => runOpsWaiting(command, out));
   }
   if (!merged.ok) return block(t, `merge failed: ${merged.error || 'unknown error'}`);
   finishTask(t, 'merged', `merged @ ${merged.sha || '?'}`);
@@ -799,10 +999,20 @@ function ready(t) {
 
 // The `started` line, with the task's title, is logged by driveTask once the record is fetched; the
 // scheduling summary carries no title.
+// A task cut off by the end of the wait for agents is paused, not blocked: no ledger write, its ledger
+// status stays (`in_progress` turns back into `todo` at the next prepare, `verified` is merged then).
+const pausedIds = [];
+function pauseTask(t, error) {
+  if (pausedIds.includes(t.id)) return;
+  pausedIds.push(t.id);
+  results.push({ id: t.id, status: 'paused', note: String((error && error.message) || error) });
+  log(`${t.id} paused: agents unavailable`);
+}
+
 function start(t) {
   const promise = driveTask(t)
-    .catch(error => block(t, `unexpected error: ${(error && error.message) || error}`))
-    .catch(error => finishTask(t, 'blocked', `unexpected error: ${(error && error.message) || error}`))
+    .catch(error => (error instanceof AgentsUnavailable ? pauseTask(t, error) : block(t, `unexpected error: ${(error && error.message) || error}`)))
+    .catch(error => (error instanceof AgentsUnavailable ? pauseTask(t, error) : finishTask(t, 'blocked', `unexpected error: ${(error && error.message) || error}`)))
     .finally(() => running.delete(t.id));
   running.set(t.id, promise);
 }
@@ -860,7 +1070,7 @@ async function syncTasks(label = 'sync') {
     // The run id lets the helper refresh the lock only while it still names this run.
     answer = await serialised(() => {
       syncing = settled;
-      return runOps(opsLine('sync', syncArgs()));
+      return runOpsWaiting(opsLine('sync', syncArgs()));
     });
     if (answer.ok) {
       refreshDue = false;
@@ -920,17 +1130,40 @@ async function refreshLock() {
   }
 }
 
+const INTERRUPTED_NOTE = [
+  'INTERRUPTED EARLIER:',
+  'An earlier attempt at this step was cut off because agents became unavailable (most likely a usage',
+  'limit). The worktree may already hold part of that work, committed or not: check `git status` and',
+  '`git log` there first and continue from it instead of starting over.',
+].join('\n');
+
 // An implementer or reviewer agent, with a lock refresh right before it starts and right after it
-// returns (also when it throws).
+// returns (also when it throws). An agent that gives no answer while agents are unavailable (a usage
+// limit) is run again, with INTERRUPTED_NOTE, once they answer again; `null` only when a probe shows
+// the failure was the agent's own.
 async function runAgent(prompt, options) {
-  await refreshLock();
-  taskAgents++;
-  keepRefreshTimer();
-  try {
-    return await agent(prompt, options);
-  } finally {
-    taskAgents--;
+  let interrupted = false;
+  for (;;) {
     await refreshLock();
+    // Once the run stopped waiting (or lost its lock), no further task agent starts.
+    if (limitExhausted || lockLost) throw new AgentsUnavailable(pauseReason);
+    taskAgents++;
+    keepRefreshTimer();
+    let result;
+    // Taken right before the call: a lock refresh in `finally` may itself wait out a whole pause.
+    const mark = pauseMark();
+    try {
+      result = await agent(interrupted ? `${prompt}\n\n${INTERRUPTED_NOTE}` : prompt, options);
+    } catch (error) {
+      if (!LIMIT_TEXT.test(String((error && error.message) || error))) throw error;
+      result = null;
+    } finally {
+      taskAgents--;
+      await refreshLock();
+    }
+    if (result != null) return result;
+    if (!(await waitForAgents(options, `${options && options.schema ? "a reviewer" : "an implementer"} call`, mark))) return null;
+    interrupted = true;
   }
 }
 
@@ -940,9 +1173,14 @@ async function runAgent(prompt, options) {
 const badStart = prepared.start != null && !isGitRef(prepared.start);
 const startReason = badStart ? `prepare returned an invalid start ref ${cut(JSON.stringify(String(prepared.start)), 80)}` : null;
 if (badStart) stopped = startReason;
-for (const t of initialTasks) {
-  if (await setAside(t)) continue;
-  if (badStart && (t.status === 'todo' || t.status === 'verified')) await block(t, startReason);
+try {
+  for (const t of initialTasks) {
+    if (await setAside(t)) continue;
+    if (badStart && (t.status === 'todo' || t.status === 'verified')) await block(t, startReason);
+  }
+} catch (error) {
+  // The wait for agents ran out: the main loop below starts nothing and the run ends paused.
+  if (!(error instanceof AgentsUnavailable)) throw error;
 }
 
 if (agentsError !== null) stopped = stopped === null ? agentsError : `${agentsError}; ${stopped}`;
@@ -951,7 +1189,9 @@ phase('run tasks');
 try {
   while (!badStart && agentsError === null) {
     // Inside this loop `stopped` is only set by a failed task (badStart and agentsError never enter it).
-    if (stopped === null || keepGoing) {
+    // Once the wait for agents ran out, nothing new starts and the running tasks pause.
+    if (limitExhausted && running.size === 0) break;
+    if (!limitExhausted && (stopped === null || keepGoing)) {
       // `running` grows inside this loop, so two tasks that become ready together never overlap, and
       // no more than `maxParallel` start; a task waiting for a free slot starts when one frees up.
       for (const t of tasks.values()) if (running.size < maxParallel && !running.has(t.id) && ready(t)) start(t);
@@ -966,7 +1206,7 @@ try {
     if (![...tasks.values()].some(ready)) break;
   }
 } catch (error) {
-  if (stopped === null) stopped = `unexpected error: ${(error && error.message) || error}`;
+  if (!(error instanceof AgentsUnavailable) && stopped === null) stopped = `unexpected error: ${(error && error.message) || error}`;
   await Promise.allSettled(running.values());
 }
 // No timer outlives the run, and no `sync` runs once `prs` or `finish` may start.
@@ -981,6 +1221,11 @@ const waiting = idsWith('todo');
 const blocked = idsWith('blocked');
 // Tasks set aside are named here, each exactly once and before any other reason; no other reason
 // names them, since they are neither a failure nor unfinished work.
+// A run stopped by the end of the wait for agents says so first; its unfinished tasks are not failures.
+if (limitExhausted) {
+  const others = stopped === null ? '' : `; before that: ${stopped}`;
+  stopped = `paused: ${pauseReason}; resume with /tasks-run resume${others}`;
+}
 if (stopped === null) {
   const unfinished = [...tasks.values()]
     .filter(t => t.status !== 'merged' && !aside.has(t.id))
@@ -993,7 +1238,7 @@ if (badIds.length) asideReasons.push(`invalid task ids: ${badIds.map(shownId).jo
 if (asideReasons.length) stopped = [...asideReasons, ...(stopped === null ? [] : [stopped])].join('; ');
 
 phase('finish');
-if (stopped === null && prepared.prs === true) {
+if (stopped === null && !limitExhausted && prepared.prs === true) {
   const prs = await ops('prs');
   prsResult = list(prs.results);
   if (!prs.ok) stopped = `prs failed: ${prs.error || 'unknown error'}`;
@@ -1002,14 +1247,29 @@ if (stopped !== null) stopped = oneLine(stopped);
 
 // The run id comes last, so the helper removes the lock only while it still names this run. A
 // finished run passes an empty reason, which the helper stores as `null` (`stopReason`).
-const finished = stopped === null
-  ? await ops('finish', 'finished', '""', runId)
-  : await ops('finish', 'stopped', quoteText(stopped), runId);
+// A paused run tries its `finish` once more without a wait: when no relay answers, the ledger keeps
+// `running` and the lock, and the next prepare still resumes it cleanly.
+let finished;
+try {
+  if (lockLost) throw new AgentsUnavailable('the run lock now belongs to another run, so the ledger was left to it');
+  finished = stopped === null
+    ? await ops('finish', 'finished', '""', runId)
+    : await ops('finish', limitExhausted ? 'paused' : 'stopped', quoteText(stopped), runId);
+} catch (error) {
+  if (!(error instanceof AgentsUnavailable)) throw error;
+  finished = {
+    ok: false,
+    error: lockLost ? error.message : `no agent could record the end of the run in the ledger; its lock still names ${runId}`,
+  };
+}
+// The wait ran out at `finish` itself: the run ends paused too.
+if (limitExhausted && stopped !== null && !stopped.startsWith('paused: ')) stopped = oneLine(`paused: ${pauseReason}; ${stopped}`);
+if (limitExhausted && stopped === null) stopped = oneLine(`paused: ${pauseReason}`);
 // A refused `finish` leaves the ledger's run status as it was, so the run did not complete: the
 // reason says so, after any earlier one, and a lock now held by another run is reported as `locked`.
 let locked = false;
 if (!finished.ok) {
-  locked = finished.locked === true;
+  locked = finished.locked === true || lockLost;
   const why = `finish failed: ${finished.error || 'unknown error'}`;
   log(why);
   stopped = oneLine(stopped === null ? why : `${stopped}; ${why}`);
@@ -1030,9 +1290,16 @@ return {
   cleanup,
   integration: prepared.integration,
   ledger: ledgerPath,
+  limitWaitedMinutes: minutes(waitedMs),
   locked,
+  // The reason, already quoted for a command line: the skill passes it to `finish paused` as is.
+  pauseNote: limitExhausted ? quoteText(stopped) : null,
+  paused: limitExhausted,
+  pausedTasks: pausedIds,
+  pauses,
   prs: prsResult,
   results,
+  runId,
   stopped,
   waiting,
 };

@@ -49,7 +49,7 @@ limits. Wording, structure, examples and trigger phrases are the implementer's c
 
 **Vocabulary check.** The skills may name only these helper subcommands and engine arguments
 (both lists alphabetical), and a planned test checks this:
-- helper subcommands: `finish`, `merge`, `prepare`, `prs`, `status`, `sync`, `verify`, `worktree`;
+- helper subcommands: `finish`, `lock`, `merge`, `prepare`, `prs`, `status`, `sync`, `verify`, `worktree`;
 - engine arguments: `implementerAgent`, `ledger`, `reviewerAgent`, `runId`, `script`, `takeover`.
 
 ## Behaviour

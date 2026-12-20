@@ -29,7 +29,7 @@ const RUN_ID_RE = /^[A-Za-z0-9-]{4,64}$/;
 const AGENT_NAME_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 const AGENT_ROLES = ['implementer', 'reviewer', 'relay'];
 const SETTABLE = ['blocked', 'done', 'in_progress', 'todo', 'verified'];
-const RUN_STATUSES = ['finished', 'running', 'stopped'];
+const RUN_STATUSES = ['finished', 'paused', 'running', 'stopped'];
 const LOCK_TTL_MS = 6 * 60 * 60 * 1000;
 const GUARD_ABANDON_MS = 10 * 60 * 1000;
 const GUARD_WAIT_MAX_MS = 30 * 1000;
@@ -1088,6 +1088,19 @@ function opTask(ctx, [id]) {
   return { task: taskRecord(findTask(ctx, id)) };
 }
 
+// lock <runId>: whether the run lock still names `runId`, refreshed when it does. The engine asks after
+// it waited out a usage limit, before it writes anything again: a run whose lock went stale and was
+// taken over by another run in the meantime stops without touching the ledger.
+function opLock(ctx, [runId]) {
+  if (typeof runId !== 'string' || !RUN_ID_RE.test(runId)) fail(`bad run id ${JSON.stringify(runId)}: must match ${RUN_ID_RE}`);
+  return withLockGuard(ctx, () => {
+    const lock = readLock(ctx);
+    const held = Boolean(lock && lock.runId === runId);
+    if (held) refreshLockGuarded(ctx, runId);
+    return { held, holder: lock && typeof lock.runId === 'string' ? lock.runId : null };
+  });
+}
+
 // Ingests the inbox and refreshes the lock under the guard, so overlapping calls process the inbox one after
 // the other from the ledger as the previous one left it.
 // sync <runId> [known <T1,T2,...>]: `known` names the tasks the caller already has; they are left
@@ -1303,7 +1316,10 @@ function opWorktree(ctx, [id]) {
   const commits = counted.status === 0 ? Number(counted.stdout.trim()) : 0;
   const head = git(worktree, 'rev-parse', 'HEAD').stdout.trim();
   const reviewedHead = typeof t.reviewedHead === 'string' ? t.reviewedHead : null;
-  return { id, branch, base, worktree, commits, head, reviewedHead };
+  // Uncommitted or untracked work an interrupted attempt left behind (a usage limit, a crash).
+  const status = git(worktree, 'status', '--porcelain');
+  const dirty = status.status === 0 && status.stdout.trim() !== '';
+  return { id, branch, base, worktree, commits, head, reviewedHead, dirty };
 }
 
 function taskWorktree(ctx, t) {
@@ -1878,6 +1894,7 @@ function cleanupUnderLock(ctx, dryRun) {
 const COMMANDS = {
   cleanup: opCleanup,
   finish: opFinish,
+  lock: opLock,
   merge: opMerge,
   prepare: opPrepare,
   prs: opPrs,

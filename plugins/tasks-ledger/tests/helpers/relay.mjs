@@ -57,7 +57,7 @@ export function fakeRelay() {
 // plain one (`node "<script>" <command>`) or the detached one for long commands
 // (`node "<ops-detach.js>" start "<out>" "<script>" <command>`).
 export function opsCommand(prompt) {
-  const detached = prompt.match(/node "[^"]*" start "[^"]*" "[^"]*" (.*)\n/);
+  const detached = prompt.match(/node "[^"]*" (?:start|resume) "[^"]*" "[^"]*" (.*)\n/);
   return detached ? detached[1] : prompt.match(/node "[^"]*" (.*)\n/)[1];
 }
 
@@ -75,8 +75,10 @@ export const GOOD_REVIEW = { verdict: 'verified', acceptance_met: true, scope_ok
 // `taskAgent(prompt, options)`, when given, answers every implementer and reviewer call instead of
 // the canned answers, so a test can hold agents open and count them. `opsGate(options)` runs before
 // every relay call and may throw, as the runtime does for an unknown agent type. A relay call is
-// told apart from a task agent by its answer schema (`stdout`), whatever its agent type.
-export async function runEngine(records, { answers = {}, relay = (_op, _n, line) => line, taskAgent, extraArgs = {}, opsGate = () => {} } = {}) {
+// told apart from a task agent by its answer schema (`stdout`), whatever its agent type. A usage-limit
+// probe (answer schema with only `ok`) goes to `probeAgent(options, n)`, which answers by default; its
+// calls are in `probes`, not in `prompts`.
+export async function runEngine(records, { answers = {}, relay = (_op, _n, line) => line, taskAgent, extraArgs = {}, opsGate = () => {}, probeAgent = () => ({ ok: true }) } = {}) {
   const run = new AsyncFunction('args', 'agent', 'phase', 'log', body);
   const opsLines = [];
   const prompts = [];
@@ -90,10 +92,17 @@ export async function runEngine(records, { answers = {}, relay = (_op, _n, line)
     verify: () => ({ ok: true, tail: 'ok' }),
     merge: () => ({ ok: true, sha: 'def456' }),
     sync: () => ({ ok: true, tasks: [] }),
+    lock: () => ({ ok: true, held: true, holder: 'test1' }),
     finish: () => ({ ok: true, runStatus: 'finished', tasks: records.map(summaryOf) }),
     ...answers,
   };
+  const probes = [];
   const agent = async (prompt, options) => {
+    const props = options && options.schema && options.schema.properties;
+    if (props && Object.keys(props).join() === 'ok') {
+      probes.push(options);
+      return probeAgent(options, probes.length, prompt);
+    }
     if (!(options.schema && options.schema.properties && 'stdout' in options.schema.properties)) {
       prompts.push(prompt);
       if (taskAgent) return taskAgent(prompt, options);
@@ -111,5 +120,5 @@ export async function runEngine(records, { answers = {}, relay = (_op, _n, line)
   const opsCalls = [];
   const args = { ledger: '/tmp/ledger.json', script: '/tmp/tasks-git.js', runId: 'test1', ...extraArgs };
   const result = await run(args, agent, () => {}, message => logs.push(message));
-  return { result, opsLines, opsCalls, prompts, logs, counts };
+  return { result, opsLines, opsCalls, prompts, probes, logs, counts };
 }

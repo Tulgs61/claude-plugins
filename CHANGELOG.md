@@ -107,6 +107,22 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.10.0] - 2026-12-20
+
+#### Added
+
+- Usage limits pause a run instead of breaking it. When an agent call gets no answer and an
+  availability probe of the same agent type and model gets none either, the engine pauses in place,
+  blocks nothing, probes every `limitProbeMinutes` (default 15) for up to `limitWaitMinutes` over the
+  run (default 240, at most 300) and repeats the interrupted step once agents answer again.
+- A run whose wait runs out ends with `runStatus: paused` (`finish paused`, which frees its lock) and
+  `paused: true` in the result; `/tasks-run resume` continues it cleanly, and `tasks-run` records the
+  pause itself when no agent was left to, and schedules that resume where the session can.
+- Helper `lock <runId>`: whether the run lock still names the run (refreshed when it does). The
+  engine checks it after a wait and stops without writing when another run took the lock.
+- `worktree` answers `dirty`; the implementer is told about uncommitted work an interrupted attempt
+  left behind. `ops-detach.js resume` keeps a verify or merge result that finished during a pause.
+
 ### [0.9.1] - 2026-12-15
 
 #### Fixed

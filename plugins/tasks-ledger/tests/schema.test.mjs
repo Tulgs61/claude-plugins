@@ -91,7 +91,7 @@ test('the schema pins the ledger shape from the spec', () => {
   assert.deepEqual(Object.keys(top).sort(), [
     'agents', 'baseBranch', 'checkTimeoutMin', 'goal', 'integrationBranch', 'maxParallel', 'prs', 'removeWorktreeAfterMerge', 'runStatus', 'setup', 'stopReason', 'suite', 'tasks', 'topic', 'verifyParallel',
   ]);
-  assert.deepEqual([...top.runStatus.enum].sort(), ['finished', 'planned', 'running', 'stopped']);
+  assert.deepEqual([...top.runStatus.enum].sort(), ['finished', 'paused', 'planned', 'running', 'stopped']);
   assert.equal(top.topic.pattern, '^[a-z0-9][a-z0-9-]*$');
 
   const t = top.tasks.items;

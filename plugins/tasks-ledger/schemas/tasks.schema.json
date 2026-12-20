@@ -43,7 +43,7 @@
       "type": "boolean",
       "description": "Remove a task's worktree once it is merged (the branch stays); off when absent."
     },
-    "runStatus": { "type": "string", "enum": ["finished", "planned", "running", "stopped"] },
+    "runStatus": { "type": "string", "enum": ["finished", "paused", "planned", "running", "stopped"] },
     "setup": {
       "type": "string",
       "description": "Command that installs dependencies in a fresh worktree and changes no tracked file."

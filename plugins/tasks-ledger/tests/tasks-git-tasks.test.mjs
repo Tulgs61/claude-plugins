@@ -23,6 +23,7 @@ test('worktree: a task without prerequisites branches from origin/<baseBranch>',
     commits: 0,
     head: sb.sha(sb.repo, 'origin/main'),
     reviewedHead: null,
+    dirty: false,
   });
   assert.equal(sb.git(w.worktree, 'branch', '--show-current'), `task/${TOPIC}/T1`);
   assert.equal(sb.sha(w.worktree, 'HEAD'), sb.sha(sb.repo, 'origin/main'));

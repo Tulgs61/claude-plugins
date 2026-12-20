@@ -17,7 +17,8 @@ These hold in every mode below.
   as `main` or `develop`. Task branches are pushed and draft PRs opened only by the workflow, and
   only when the ledger has `prs: true`.
 - **The user decides.** No workflow start without the user's go; an explicit `/tasks-run` invocation
-  for `resume` or `retry` counts as that go. Nothing is removed before the user agrees to the exact
+  for `resume` or `retry` counts as that go, and so does a resume this skill scheduled after a paused
+  run (see "Paused runs"). Nothing is removed before the user agrees to the exact
   list. `takeover` is passed only after the user confirms the run holding the lock is dead, and its
   value is always the run id shown to the user, never `true`.
 - **Local state stays put.** Never switch the branch of the main checkout. Never edit a ledger file
@@ -180,7 +181,8 @@ before the task blocks, so a task blocked by its review already failed three rev
 ## Status
 
 Read the ledger and show, per task, its id, title, status, branch and PR, then the run's
-`runStatus`, `stopReason`, and whether a lock makes the run live. List every task with
+`runStatus` (`paused`: stopped by a usage limit, nothing blocked, ready for `/tasks-run resume`),
+`stopReason`, and whether a lock makes the run live. List every task with
 `needsAcceptance` true as needing acceptance, with the hint `/tasks-run retry <Tn>` once the user has one.
 Change nothing.
 
@@ -209,6 +211,11 @@ plugin directory, start it by its name `tasks-ledger:tasks-engine` instead. Its 
 - Agent types the user asked for are in the ledger's `agents` object (see "Agent types"). Add
   `implementerAgent` and/or `reviewerAgent` only when the user wants an override for this one start;
   they win over the ledger.
+- Usage limits need no argument: when agents stop answering (a subscription's session or weekly
+  limit), the engine pauses in place, checks every 15 minutes whether agents answer again and then
+  continues the interrupted step, for up to 240 minutes over the run. Add `"limitWaitMinutes": <0-300>`
+  only when the user wants a different wait (0 stops at once), and `"limitProbeMinutes": <1-60>` for
+  a different check interval. See "Paused runs" for what happens when the wait runs out.
 - If the result has `locked: true`, another run holds the ledger. Show its error, which names the
   lock's run id and age, and ask the user whether that run is dead. Only on a clear yes start again
   with `takeover` set to that run id, so the helper runs `prepare <runId> takeover <heldRunId>`.
@@ -217,7 +224,8 @@ plugin directory, start it by its name `tasks-ledger:tasks-engine` instead. Its 
 
 ## Reporting
 
-When the workflow returns, read the ledger once more and tell the user:
+When the workflow returns with `paused: true`, follow "Paused runs" first. Otherwise, or after that,
+read the ledger once more and tell the user:
 
 - **Stopped because**: the result's `stopped`, or that the run completed.
 - **Next step**: for example `/tasks-run retry <Tn>` after fixing what blocked a task, `/tasks-run resume`
@@ -229,6 +237,35 @@ When the workflow returns, read the ledger once more and tell the user:
 - **Cleanup**: when the result's `cleanup` is set (a finished run), pass on its hint: `/tasks-run cleanup`
   once the PRs merge, or once the integration branch is merged. When it is `null`, say nothing about
   cleanup.
+
+## Paused runs
+
+A result with `paused: true` means agents stayed unavailable (most likely a usage limit) longer than
+the engine waited. The engine blocked nothing: the tasks it was driving are listed in the result's
+pausedTasks and keep their ledger status, which the next `prepare` turns from `in_progress` back into
+`todo` (a `verified` task is merged then). Uncommitted work they left in their worktrees is handed to
+the next implementer.
+
+1. **Record the pause, if the engine could not.** No agent may have been left to write the ledger.
+   Read the ledger's `.lock`: only while it still names the result's `runId`, run
+   `node "<helper>" finish "<ledger>" paused <pause note> <runId>`, where `<pause note>` is the
+   result's pauseNote field copied exactly as it is (the engine already quoted it for the command
+   line; never put the result's `stopped` text there yourself). The helper removes the lock when it
+   names that run id, so the resume below needs no question. Without a lock, run nothing. When the
+   `.lock` names another run (the result then has `locked: true`), run nothing and handle it as under
+   "Live lock" before anything else in this section.
+2. **Report**: that the run paused because agents were unavailable, how long the engine waited (the
+   result's limitWaitedMinutes), the paused tasks, and that nothing was blocked.
+3. **Pick up.** Resume with `/tasks-run resume` once the limit has reset; the resumed run continues
+   from the ledger as it is, and waits again if the limit still holds. If this session has a tool that
+   schedules a message back into this same session (a one-shot scheduled task or a wakeup), schedule
+   `/tasks-run resume <ledger>` for 60 minutes later and say so; the user's go for the run covers it.
+   Schedule at most two such resumes in a row for one ledger: after the second paused result, schedule
+   nothing and tell the user to run `/tasks-run resume` once their limit has reset. Without such a
+   tool, tell the user that command.
+
+The session that reports this shares the subscription's limit, so this report may only come with the
+session's next turn. Nothing is lost meanwhile: the ledger resumes as it is.
 
 ## Cleanup
 
