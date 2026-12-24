@@ -9,6 +9,15 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.4] - 2026-12-24
+
+#### Fixed
+
+- `/handover` reads a code block under a second- or third-level entry of `TOPICS.md` (indented by 4 spaces
+  or more) as part of that entry, as the topics panel does. Before, its content was read as part of the
+  list (#67).
+- A very long line of backticks in `TOPICS.md` or `HANDOVER.md` no longer stalls `/handover`.
+
 ### [0.3.3] - 2026-12-24
 
 #### Fixed
@@ -625,6 +634,18 @@ version `<version>` is tagged `<name>--v<version>`.
 - No hooks: nothing runs unless the skill is invoked.
 
 ## topics-list
+
+### [0.2.4] - 2026-12-24
+
+#### Fixed
+
+- A code block under a second- or third-level entry (indented by 4 spaces or more) belongs to it as a whole,
+  as one nested under a topic already did. Before, an added entry could land inside the block, and removing
+  the entry left half of the block behind (#67). A block that is never closed, or seems to have lost a fence,
+  is still read as text, so it hides no entry after it.
+- Adding is refused where the new entry would make such a broken block look whole and hide an entry in it.
+- `prune` keeps a finished topic when a code block without its closing fence hides an open entry in it.
+- A very long line of backticks in `TOPICS.md` no longer stalls the panel.
 
 ### [0.2.3] - 2026-12-24
 

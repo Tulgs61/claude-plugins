@@ -45,6 +45,14 @@ const FIXTURES = {
   inlineFence: '- [ ] a #1\n  ```npm run x``` fixes it\n- [ ] b #2\n',
   missingFence: '- [x] a #1\n  ```\n  x\n- [ ] b #2\n  ```sh\n  y\n  ```\n  - [ ] d #4\n- [ ] c #3\n',
   unclosedFence: '- [x] a #1\n  ```\nx\n  - [ ] c #2\n- [ ] b #3\n',
+  deepFence: '- [ ] a #1\n  - [ ] b #2\n    ```sh\nnpm run x\n    - [ ] no entry #3\n    ```\n  - [ ] c #4\n    - [x] d #5\n      ~~~\nx\n       ~~~\n- [ ] e #6\n',
+  deepUnclosed: '- [x] a #1\n  - [x] b #2\n    ```sh\n    x\n- [ ] c #3\n  - [ ] d #4\n    ```\n    y\n    ```\n',
+  deepMissingFence: '- [x] a #1\n  - [x] b #2\n    ```\n    x\n    - [ ] c #3\n      ```\n      y\n      ```\n- [ ] d #4\n',
+  deepOddFences: '- [x] a #1\n  - [x] b #2\n    ```\n    x\n    - [ ] c #3\n    ```\n    y\n    ```\n- [ ] d #4\n',
+  deepManyEntries: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    - [x] y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
+  deepLongTail: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
+  separatorInFence: '- [ ] a #1\n  ```sh\u2028`x`\n  y\n  ```\n- [ ] b #2\n',
+  deepTooDeep: '- [ ] a #1\n      ```\n      - [ ] b #2\n      ```\nprose\n    ```\n    - [ ] c #3\n    ```\n',
   tickedParent: '- [x] Parent\n  - [ ] open child\n- [x] All done\n  - [x] done child\n',
   childTokens: '- [ ] Parent\n  - [ ] child #7\n    - [ ] grandchild !8 #7\n- [ ] Other #2\n',
   linkText: '- [ ] a#6 #7-x #12345678 page#8 (#4) ,#5 #12 !3 #12\n',
@@ -67,6 +75,21 @@ for (const [name, text] of Object.entries({ ...FIXTURES, ...crlf })) {
     assert.deepEqual(t.map(x => x.text), core.tree(doc).map(n => n.text));
   });
 }
+
+// Lists put together at random from the lines that matter to the reading rules, the same ones on every run.
+test('parity: generated lists read the same on both sides', () => {
+  let seed = 67;
+  const pick = list => list[(seed = (seed * 48271) % 2147483647) % list.length];
+  const shape = nodes => nodes.map(n => ({ done: n.done, text: n.text, children: shape(n.children) }));
+  for (let i = 0; i < 20000; i++) {
+    let text = '';
+    for (let n = 2 + (i % 12); n > 0; n--) {
+      const body = pick(['- [ ] e', '- [x] e', '- [ ] e', '```', '```', '```sh', '~~~', '````', 'text', '']);
+      text += ' '.repeat(pick([0, 0, 2, 2, 3, 4, 4, 5, 6, 8])) + body + (body.endsWith('e') ? ` #${n}` : '') + '\n';
+    }
+    assert.deepEqual(shape(tl.tree(text)), shape(core.tree(core.parse(text))), text);
+  }
+});
 
 test('parity: links agree on single texts', () => {
   for (const s of ['#12', '!3', '(#4)', ',#5', 'a#6', '#7-x', '#12345678', 'page#8', 'x [#1] ;#2 #1 !1', '#007']) {

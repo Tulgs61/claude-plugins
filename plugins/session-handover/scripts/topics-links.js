@@ -20,10 +20,16 @@ const { spawnSync } = require('node:child_process');
 
 const FILE_NAME = 'TOPICS.md';
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
+// A fence at any depth, and what follows it: only one with nothing after it closes a block.
+const FENCE = /^ *(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})([^]*)/;
+// Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read.
+const MAX_SCAN = 500;
 const HOST = /^\w[\w.-]*$/;
 const ALWAYS_ALLOWED = ['github.com', 'gitlab.com'];
 
 // ---- reading TOPICS.md ----------------------------------------------------------------------
+
+const indentOf = raw => /^ */.exec(raw)[0].length;
 
 // A block with no closing fence, or one holding an entry less indented than its fence (so one seems to be
 // missing), belongs to no entry as a whole.
@@ -31,36 +37,119 @@ function split(lines, from) {
   for (const l of lines.slice(from)) delete l.block;
 }
 
+// For every line the next one that is an entry or a fence, or the number of lines: text in between costs a
+// look ahead nothing.
+function nextMarks(raws) {
+  const next = new Array(raws.length);
+  let mark = raws.length;
+  for (let i = raws.length - 1; i >= 0; i--) {
+    next[i] = mark;
+    if (ITEM.test(raws[i]) || FENCE.test(raws[i])) mark = i;
+  }
+  return next;
+}
+
+// The code block that a fence indented by 4 or more spaces opens at `from`: its closing line as `end`, or -1
+// when the fence is read as text; then fences with its indentation are text up to line `plain`. The same
+// function as in core.mjs, which says when a block is text.
+function deepBlock(raws, next, from, limit) {
+  const indent = indentOf(raws[from]);
+  const fence = FENCE.exec(raws[from])[1];
+  let end = -1;
+  let entries = false; // lines like an entry in the block
+  let whole = true;
+  let inner = false; // other fences in the block
+  let after = 0; // fences after it
+  let seen = 0; // entries and fences looked at
+  let j = next[from];
+  for (; j < raws.length && seen < MAX_SCAN; j = next[j]) {
+    seen++;
+    const item = ITEM.exec(raws[j]);
+    if (item) {
+      if (item[1].length < indent) break;
+      entries = true;
+      continue;
+    }
+    const f = FENCE.exec(raws[j]);
+    const ind = indentOf(raws[j]);
+    if (ind <= 3 || (end >= 0 && ind < indent)) break;
+    if (end >= 0) after++;
+    else if (f[2].trim() !== '' || f[1][0] !== fence[0] || f[1].length < fence.length || ind > limit) inner = true;
+    else {
+      end = j;
+      if (!entries) break;
+      whole = !inner && ind === indent;
+    }
+  }
+  if (entries && seen === MAX_SCAN && j < raws.length) whole = false; // there may be more fences
+  if (end >= 0 && whole && after % 2 === 0) return { end, plain: -1 };
+  return { end: -1, plain: end >= 0 ? j - 1 : -1 };
+}
+
 // Item lines with their indentation; lines inside a fenced code block are text, whatever they look
 // like. A fence closes only on a line holding nothing but a fence of the same kind, at least as long; a line
-// with a backtick after its opening ones is inline code. The lines of a block carry the indentation of the opening one (`block`): the block belongs to one entry as a whole.
+// with a backtick after its opening ones is inline code. A fence is indented by up to 3 spaces, or by up to 3
+// more than the text of the entry it is nested under. The lines of a block carry the indentation of the opening
+// one (`block`): the block belongs to one entry as a whole.
 function parse(text) {
+  const raws = String(text ?? '').split(/\r?\n/);
+  const next = nextMarks(raws);
   const lines = [];
   let fence = '';
   let block = 0;
   let opened = 0; // where the last block starts
-  for (const raw of String(text ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
+  let deep = -1; // the last line of a block whose fence is indented by 4 or more
+  let plain = { indent: -1, last: -1 }; // fences with this indentation are text up to this line
+  const open = []; // the indentation of every entry the next line can be nested under
+  const nest = indent => {
+    while (open.length && open[open.length - 1] >= indent) open.pop();
+  };
+  raws.forEach((raw, i) => {
+    if (i <= deep) {
+      lines.push({ raw, block });
+      return;
+    }
+    const opening = /^ {0,3}(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       lines.push({ raw, block });
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
         fence = '';
         if (lines.slice(opened).some(l => (ITEM.exec(l.raw)?.[1].length ?? block) < block)) split(lines, opened);
+        for (const l of lines.slice(opened)) if (l.raw.trim() !== '') nest(l.block ?? indentOf(l.raw));
       }
-      continue;
+      return;
     }
-    if (open) {
-      fence = open[1];
-      block = /^ */.exec(raw)[0].length;
+    if (opening) {
+      fence = opening[1];
+      block = indentOf(raw);
       opened = lines.length;
       lines.push({ raw, block });
-      continue;
+      return;
     }
     const m = ITEM.exec(raw);
+    if (m || raw.trim() !== '') nest(indentOf(raw));
+    if (!m && open.length && FENCE.test(raw)) {
+      // An entry's text starts 2 characters after its bullet.
+      const limit = open[open.length - 1] + 5;
+      const indent = indentOf(raw);
+      if (indent <= limit && (indent !== plain.indent || i > plain.last)) {
+        const found = deepBlock(raws, next, i, limit);
+        deep = found.end;
+        if (found.plain >= 0) plain = { indent, last: found.plain };
+      }
+      if (deep >= i) {
+        block = indent;
+        lines.push({ raw, block });
+        return;
+      }
+    }
     if (!m) lines.push({ raw });
-    else lines.push({ raw, indent: m[1].length, done: m[3] !== ' ', text: (m[4] ?? '').trim() });
-  }
+    else {
+      open.push(m[1].length);
+      lines.push({ raw, indent: m[1].length, done: m[3] !== ' ', text: (m[4] ?? '').trim() });
+    }
+  });
   if (fence) split(lines, opened);
   return lines;
 }
@@ -72,7 +161,7 @@ function tree(text) {
   for (const line of parse(text)) {
     if (!('indent' in line)) {
       if (line.raw.trim() !== '') {
-        const ind = line.block ?? /^ */.exec(line.raw)[0].length;
+        const ind = line.block ?? indentOf(line.raw);
         while (stack.length && stack[stack.length - 1].indent >= ind) stack.pop();
       }
       continue;
@@ -457,7 +546,7 @@ function baselineOf(handoverText) {
   let inSection = false;
   let value = null;
   for (const raw of String(handoverText ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';
@@ -637,6 +726,7 @@ function main(argv, io = {}) {
 
 module.exports = {
   FILE_NAME,
+  tree,
   links,
   topics,
   allTokens,
