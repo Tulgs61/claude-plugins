@@ -91,7 +91,7 @@ the merge commit and the release tags checked.
   ended meanwhile writes nothing (both only became possible with the detached `prepare`).
 - B3: `-base` branches of unfinished tasks are kept too.
 - B12: the gate compares the state file's inode and modification time instead of a token, so the file's
-  format stays as it is.
+  format stays as it is. A check that fails while the file changed still blocks, and counts as one failure.
 - B15: `verify-consent.js` resolves paths the same way as the gate. On Windows both keep the old lookup, since
   the native one also expands short names and mapped drives.
 - B16: entries are matched by the git root their `repo` lies in.
