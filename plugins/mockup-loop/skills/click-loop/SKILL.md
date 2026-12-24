@@ -99,7 +99,7 @@ tool calls.
 3. **Wait.** Start `CLI wait --dir "<dir>"` in background mode; its exit re-invokes you.
    - exit 0: stdout is the pick, `{"round":R,"id":"...","note":"...","at":"..."}`;
    - exit 2: timeout (default 600 s). Ask in chat, or start a new `wait`;
-   - exit 3: superseded (the round moved on). Ignore it;
+   - exit 3: superseded (the round moved on, or the loop was stopped with `--clean`). Ignore it;
    - exit 1: usage or file error; read stderr.
    A pick made before `wait` started still counts. If the user answers in chat first, use that answer.
 4. **Next round.** Write the new `<dir>/index.html` first (2-4 variants that evolve the pick; keep what the
@@ -111,8 +111,8 @@ tool calls.
    exits 1 (a server it cannot confirm, or one that did not go down), tell the user the URL and the message;
    do not kill processes.
 
-The server exits by itself after 30 minutes without page requests (`--idle-min`) and after 4 hours in any
-case (`--max-hours`). If it is gone when the user wants to continue, run `serve` again on the same dir.
+The server exits by itself after 30 minutes without page requests (`--idle-min`; the open page's own
+polling does not count) and after 4 hours in any case (`--max-hours`). If it is gone when the user wants to continue, run `serve` again on the same dir.
 
 ## Done
 
