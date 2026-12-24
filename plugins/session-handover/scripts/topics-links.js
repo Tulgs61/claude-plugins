@@ -22,7 +22,7 @@ const FILE_NAME = 'TOPICS.md';
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 // A fence at any depth, and what follows it: only one with nothing after it closes a block.
 const FENCE = /^ *(`{3,}(?!.*`)|~{3,})([^]*)/;
-// Lines looked at for the end of a code block nested deep, so that a file full of fences stays quick to read.
+// Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read.
 const MAX_SCAN = 500;
 const HOST = /^\w[\w.-]*$/;
 const ALWAYS_ALLOWED = ['github.com', 'gitlab.com'];
@@ -48,16 +48,19 @@ function deepBlock(raws, from, limit) {
   let whole = true;
   let inner = false; // other fences in the block
   let after = 0; // fences after it
+  let seen = 0; // entries and fences looked at
   let j = from + 1;
-  for (; j < raws.length && j < from + MAX_SCAN; j++) {
+  for (; j < raws.length && seen < MAX_SCAN; j++) {
     const item = ITEM.exec(raws[j]);
     if (item) {
       if (item[1].length < indent) break;
       entries = true;
+      seen++;
       continue;
     }
     const f = FENCE.exec(raws[j]);
     if (!f) continue;
+    seen++;
     const ind = indentOf(raws[j]);
     if (ind <= 3 || (end >= 0 && ind < indent)) break;
     if (end >= 0) after++;
@@ -68,7 +71,7 @@ function deepBlock(raws, from, limit) {
       whole = !inner && ind === indent;
     }
   }
-  if (entries && j === from + MAX_SCAN) whole = false; // there may be more fences
+  if (entries && seen === MAX_SCAN && j < raws.length) whole = false; // there may be more fences
   if (end >= 0 && whole && after % 2 === 0) return { end, plain: -1 };
   return { end: -1, plain: end >= 0 ? j - 1 : -1 };
 }

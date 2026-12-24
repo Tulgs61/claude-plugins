@@ -11,7 +11,7 @@ export const MAX_LINKS = 100;
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 /** A fence at any depth, and what follows it: only one with nothing after it closes a block. */
 const FENCE = /^ *(`{3,}(?!.*`)|~{3,})([^]*)/;
-/** Lines looked at for the end of a code block nested deep, so that a file full of fences stays quick to read. */
+/** Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read. */
 const MAX_SCAN = 500;
 
 /**
@@ -47,7 +47,7 @@ function split(lines, from) {
  * line like an entry in it, it must also look whole: no other fence inside, both fences indented alike, and an
  * even number of fences after it, up to the next entry or fence that is less indented (or a fence indented by
  * up to 3 spaces). If not, one fence is missing and any of them may be the odd one: those with its indentation
- * are text up to line `plain`. Only MAX_SCAN lines are looked at; if that is not enough to tell, it is text.
+ * are text up to line `plain`. Only MAX_SCAN entries and fences are looked at; if that is not enough to tell, it is text.
  * @param {string[]} raws @param {number} from @param {number} limit
  */
 function deepBlock(raws, from, limit) {
@@ -58,16 +58,19 @@ function deepBlock(raws, from, limit) {
   let whole = true;
   let inner = false; // other fences in the block
   let after = 0; // fences after it
+  let seen = 0; // entries and fences looked at
   let j = from + 1;
-  for (; j < raws.length && j < from + MAX_SCAN; j++) {
+  for (; j < raws.length && seen < MAX_SCAN; j++) {
     const item = ITEM.exec(raws[j]);
     if (item) {
       if (item[1].length < indent) break;
       entries = true;
+      seen++;
       continue;
     }
     const f = FENCE.exec(raws[j]);
     if (!f) continue;
+    seen++;
     const ind = indentOf(raws[j]);
     if (ind <= 3 || (end >= 0 && ind < indent)) break;
     if (end >= 0) after++;
@@ -78,7 +81,7 @@ function deepBlock(raws, from, limit) {
       whole = !inner && ind === indent;
     }
   }
-  if (entries && j === from + MAX_SCAN) whole = false; // there may be more fences
+  if (entries && seen === MAX_SCAN && j < raws.length) whole = false; // there may be more fences
   if (end >= 0 && whole && after % 2 === 0) return { end, plain: -1 };
   return { end: -1, plain: end >= 0 ? j - 1 : -1 };
 }

@@ -529,10 +529,22 @@ test('add is refused where it would make a broken code block look whole and hide
   assert.deepEqual(entries(next), ['1 a', '1.1 b', '1.1.1 c', '2 d', '3 new']);
 });
 
-test('a deep code block with too many lines after it to check hides no entry', () => {
-  const text = `- [x] a\n  - [x] b\n    \`\`\`\n    x\n    - [ ] c\n    \`\`\`\n${'    y\n'.repeat(600)}    \`\`\`\n- [ ] d\n`;
-  assert.deepEqual(entries(text), ['1 a', '1.1 b', '1.1.1 c', '2 d']);
-  assert.equal(edited(text, core.prune), text);
+test('a deep code block with a line like an entry is whole however long the text in or after it is', () => {
+  const long = '    y\n'.repeat(600);
+  for (const [inside, after] of [['', long], [long, '']]) {
+    const text = `- [ ] a\n  - [ ] b\n    \`\`\`md\n    - [ ] sample\n${inside}    \`\`\`\n${after}`;
+    assert.deepEqual(entries(text), ['1 a', '1.1 b']);
+    assert.equal(edited(text, d => core.add(d, { text: 'new' })), `${text}- [ ] new\n`);
+  }
+});
+
+test('a deep code block with too much after it to check hides no entry', () => {
+  const head = '- [x] a\n  - [x] b\n    ```\n    x\n    - [ ] c\n    ```\n';
+  for (const tail of ['    y\n'.repeat(600), '    - [x] y\n'.repeat(600)]) {
+    const text = `${head}${tail}    \`\`\`\n- [ ] d\n`;
+    assert.ok(entries(text).includes('1.1.1 c'));
+    assert.equal(edited(text, core.prune), text);
+  }
 });
 
 test('a file full of deep fences is still read quickly', () => {

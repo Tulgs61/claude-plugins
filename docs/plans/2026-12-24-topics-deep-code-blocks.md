@@ -24,7 +24,7 @@ In `parse` of `plugins/topics-list/hooks/core.mjs` and `plugins/session-handover
 - When a line inside looks like an entry, the block must also hold no other fence, have both fences indented
   alike, and be followed by an even number of fences up to the next less indented entry. Otherwise one fence is
   missing, and pairing the rest up would hide real entries.
-- A block whose surroundings are not settled within 500 lines (`MAX_SCAN`, which keeps a file full of fences
+- A block not settled within 500 entries and fences (`MAX_SCAN`, which keeps a file full of fences
   quick to read) is text when a line inside looks like an entry.
 - `add` is refused when any entry would stop being read as one: the new line can end the count of fences early.
 - `prune` keeps a topic with an open entry hidden by a broken block. Such a block can now follow a deep one

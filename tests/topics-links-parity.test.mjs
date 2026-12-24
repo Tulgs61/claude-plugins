@@ -49,6 +49,7 @@ const FIXTURES = {
   deepUnclosed: '- [x] a #1\n  - [x] b #2\n    ```sh\n    x\n- [ ] c #3\n  - [ ] d #4\n    ```\n    y\n    ```\n',
   deepMissingFence: '- [x] a #1\n  - [x] b #2\n    ```\n    x\n    - [ ] c #3\n      ```\n      y\n      ```\n- [ ] d #4\n',
   deepOddFences: '- [x] a #1\n  - [x] b #2\n    ```\n    x\n    - [ ] c #3\n    ```\n    y\n    ```\n- [ ] d #4\n',
+  deepManyEntries: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    - [x] y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
   deepLongTail: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
   deepTooDeep: '- [ ] a #1\n      ```\n      - [ ] b #2\n      ```\nprose\n    ```\n    - [ ] c #3\n    ```\n',
   tickedParent: '- [x] Parent\n  - [ ] open child\n- [x] All done\n  - [x] done child\n',
