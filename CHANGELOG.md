@@ -9,6 +9,18 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## session-handover
 
+### [0.3.3] - 2026-12-24
+
+#### Fixed
+
+- After `/fresh` and `/clear`, a code block that opens on a list line (such as a numbered step that starts
+  with a fence) no longer hides the headings after it. Before, its closing fence was read as an opening
+  one, so the next action could be missing from the injected handover.
+- After compaction or resume, a plan whose `status: done` carries a YAML comment (`done  # merged in #45`)
+  is no longer named as the active plan.
+- `/handover` reads a code block nested under a topic in `TOPICS.md` as part of that topic, also when its
+  lines are not indented, and a line of inline code in three backticks as text, as the topics panel does.
+
 ### [0.3.2] - 2026-12-15
 
 #### Fixed
