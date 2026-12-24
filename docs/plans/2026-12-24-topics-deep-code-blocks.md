@@ -1,7 +1,8 @@
 ---
-status: in-progress
+status: done
 issue: "#67"
 branch: fix/topics-deep-code-blocks
+pr: "#69"
 ---
 
 # Code blocks under second- and third-level entries of TOPICS.md
