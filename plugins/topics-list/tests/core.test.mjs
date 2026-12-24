@@ -429,6 +429,105 @@ test('remove and prune keep the entries after a block that lost its closing fenc
   }
 });
 
+// Every entry with its path, as the panel shows them.
+const entries = text => core.flatten(core.tree(core.parse(text))).map(n => `${n.path} ${n.text}`);
+/** The file after one edit that must succeed. */
+const edited = (text, edit) => {
+  const d = core.parse(text);
+  const r = edit(d);
+  assert.ok('ok' in r, r.error);
+  return core.serialize(d);
+};
+
+// A code block under a second-level entry: its fence is indented by 4 (#67).
+const DEEP = '- [ ] a\n  - [ ] child\n    ```sh\nnpm run x\n    ```\n- [ ] b\n';
+
+test('a code block under a second-level entry belongs to it as a whole', () => {
+  assert.deepEqual(entries(DEEP), ['1 a', '1.1 child', '2 b']);
+  assert.equal(edited(DEEP, d => core.add(d, { text: 'new', parent: '1' })), DEEP.replace('- [ ] b', '  - [ ] new\n- [ ] b'));
+  assert.equal(edited(DEEP, d => core.add(d, { text: 'new', parent: '1.1' })), DEEP.replace('- [ ] b', '    - [ ] new\n- [ ] b'));
+  assert.equal(edited(DEEP, d => core.remove(d, '1.1')), '- [ ] a\n- [ ] b\n');
+  assert.equal(edited(DEEP, d => core.remove(d, '1')), '- [ ] b\n');
+  assert.equal(edited(DEEP.replace(/\[ \](?= a| child)/g, '[x]'), core.prune), '- [ ] b\n');
+  assert.equal(core.serialize(core.parse(DEEP)), DEEP);
+});
+
+test('a code block under a third-level entry, with a wider indentation, or under a topic at 4 spaces is one too', () => {
+  for (const [text, target, rest] of [
+    ['- [ ] a\n  - [ ] b\n    - [ ] c\n      ~~~\nx\n      ~~~\n- [ ] d\n', '1.1.1', '- [ ] a\n  - [ ] b\n- [ ] d\n'],
+    ['- [ ] a\n    - [ ] b\n        - [ ] c\n             ```\nx\n          ```\n- [ ] d\n', '1.1.1', '- [ ] a\n    - [ ] b\n- [ ] d\n'],
+    ['- [ ] a\n    ```\nx\n     ```\n- [ ] d\n', '1', '- [ ] d\n'],
+  ]) {
+    assert.equal(edited(text, d => core.remove(d, target)), rest);
+  }
+});
+
+test('a line like an entry inside a deep code block is text', () => {
+  const text = '- [ ] a\n  - [ ] b\n    ```md\n    - [ ] sample\n    ```\n    - [ ] c\n- [ ] d\n';
+  assert.deepEqual(entries(text), ['1 a', '1.1 b', '1.1.1 c', '2 d']);
+});
+
+test('a fence deeper than the text of its entry plus 3 spaces is text, as is one under no entry', () => {
+  for (const text of [
+    '- [ ] a\n      ```\n      - [ ] b\n      ```\n- [ ] c\n',
+    '- [ ] a\n\nprose\n\n    ```\n    - [ ] b\n    ```\n- [ ] c\n',
+  ]) {
+    assert.ok(entries(text).some(e => e.endsWith(' b')), text);
+  }
+});
+
+test('a deep code block that is never closed or lost its closing fence hides no entry, and no edit takes one along', () => {
+  const head = '- [x] a\n  - [x] b\n    ```sh\n    x\n';
+  for (const rest of [
+    '- [ ] d\n',
+    '- [ ] d\n  - [ ] e\n    ```\n    y\n    ```\n- [ ] f\n',
+    '- [ ] d\n  ```\n  y\n  ```\n- [ ] f\n',
+  ]) {
+    const kept = entries(rest).length;
+    assert.equal(entries(head + rest).length, 2 + kept, rest);
+    assert.equal(edited(head + rest, core.prune), rest);
+    assert.equal(edited(head + rest, d => core.remove(d, '1')), rest);
+    assert.equal(edited(head + rest, d => core.remove(d, '1.1')), '- [x] a\n' + rest);
+  }
+});
+
+test('prune keeps a topic whose open step follows a deep code block without its closing fence', () => {
+  for (const opener of ['```sh', '```']) {
+    for (const step of [
+      // the step's own block
+      `    - [ ] c\n      ${opener}\n      y\n      \`\`\`\n`,
+      // the same, not indented under the step
+      `    - [ ] c\n    ${opener}\n    y\n    \`\`\`\n`,
+      // after a block without entries, so the fences pair up wrongly from there on
+      `    ${opener}\n    y\n    \`\`\`\n    - [ ] c\n    ${opener}\n    z\n    \`\`\`\n`,
+    ]) {
+      const text = `- [x] a\n  - [x] b\n    ${opener}\n    x\n${step}- [ ] d\n`;
+      assert.ok(entries(text).includes('1.1.1 c'), text);
+      assert.equal(edited(text, core.prune), text);
+    }
+  }
+});
+
+test('prune keeps a topic with an open entry that a block without its closing fence hides', () => {
+  // The deep block belongs to the topic as a whole, so what follows it is the topic's as well.
+  const text = '- [x] a\n    ```sh\nx\n    ```\n  ```\n  y\n  - [ ] b\n- [ ] c\n';
+  assert.equal(edited(text, core.prune), text);
+});
+
+test('a deep fence takes no part of a block that is not as deep', () => {
+  // The deep fence is not closed; the next two fences belong to the topic.
+  const text = '- [ ] a\n  - [ ] b\n    ```sh\n    x\n  ```\n  - [ ] sample\n  ```\n- [ ] c\n';
+  assert.deepEqual(entries(text), ['1 a', '1.1 b', '2 c']);
+});
+
+test('a file full of deep fences is still read quickly', () => {
+  for (const lines of ['    ```js\n', '    ```\n    - [ ] x\n    ```\n']) {
+    const start = performance.now();
+    core.parse('- [ ] a\n' + lines.repeat(20000));
+    assert.ok(performance.now() - start < 8000);
+  }
+});
+
 test('add keeps its level when the siblings are indented unevenly', () => {
   let d = core.parse('  - [ ] a\n- [ ] b\n');
   assert.match(core.add(d, { text: 'new' }).ok, /added topic 3/);

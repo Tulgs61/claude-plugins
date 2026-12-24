@@ -9,7 +9,7 @@
       "name": "session-handover",
       "source": "./plugins/session-handover",
       "description": "Carries work across Claude Code sessions through one HANDOVER.md per repository. /handover writes it, /pickup continues from it after a drift check, /fresh carries your next prompt across /clear, and a SessionStart hook re-injects it after /fresh.",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "category": "productivity",
       "tags": [
         "handover",
@@ -45,7 +45,7 @@
       "name": "topics-list",
       "source": "./plugins/topics-list",
       "description": "A foldable topics list per repository (TOPICS.md) that you and Claude both keep. It shows in a side panel and /topics, with live GitHub and GitLab issue and PR state, and entries tick themselves when their PRs merge.",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "category": "productivity",
       "tags": [
         "topics",
