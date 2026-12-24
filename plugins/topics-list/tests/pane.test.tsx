@@ -179,6 +179,8 @@ test('a merged PR ticks its entry once, and a reopened entry stays open', async 
       if (argv[0] !== 'gh') return undefined
       expect(argv).toContain('owner=o')
       expect(argv).toContain('name=r')
+      // Always named: without it gh asks GH_HOST or its own default host.
+      expect(argv[argv.indexOf('--hostname') + 1]).toBe('github.com')
       return ran(JSON.stringify({ data: { repository: { n3: { __typename: 'PullRequest', state: 'MERGED', commits: { nodes: [] } } } } }))
     },
   }
@@ -437,4 +439,78 @@ test('GitLab: only a real 404 is "not found"; the first error is the note; old c
   // #1 failed with a 401 and #2 was unreadable: both keep their old "open" chip.
   expect((await ui.findAll({ type: 'Text', text: /\bopen\b/ })).length).toBeGreaterThanOrEqual(2)
   await ui.unmount()
+})
+
+test('list and a refused edit answer from the file as it is now, not from the last poll', async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  disk.text = START.replace('alpha #3', 'ALPHA-NEW #3')
+  disk.version = 2
+  expect(JSON.stringify(await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'list' } as never))).toContain('1 [ ] ALPHA-NEW #3')
+  disk.text = START.replace('alpha #3', 'ALPHA-NEWER #3')
+  disk.version = 3
+  const refused = await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'check', target: '1', expect: 'alpha #3' } as never)
+  expect(JSON.stringify(refused)).toContain('1 [ ] ALPHA-NEWER #3')
+})
+
+test('the note about a refused file goes away with the file', async ($, on) => {
+  const disk: Disk = { link: true, text: START, version: 1, writes: 0 }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  disk.link = false
+  disk.text = null
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'list' } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /symbolic link/ })).toBeUndefined()
+  await ui.unmount()
+
+  disk.link = true
+  disk.text = START
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  disk.link = false
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await again.find({ type: 'Text', text: /symbolic link/ })).toBeUndefined()
+  await again.unmount()
+})
+
+test('a reopened auto-ticked entry stays open after a rename', async ($, on) => {
+  ;(on as any)('ui.toast', () => ({ value: undefined }))
+  const disk: Disk = {
+    text: START,
+    version: 1,
+    writes: 0,
+    run: argv => {
+      if (argv.includes('remote')) return ran('git@github.com:o/r.git\n')
+      if (argv[0] !== 'gh') return undefined
+      return ran(JSON.stringify({ data: { repository: { n3: { __typename: 'PullRequest', state: 'MERGED', commits: { nodes: [] } } } } }))
+    },
+  }
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(disk.text).toContain('- [x] alpha #3')
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'uncheck', target: '1' } as never)
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'rename', target: '1', text: 'omega #3' } as never)
+  await $.command.run({ command: 'topics', args: 'refresh' } as never)
+  expect(disk.text).toContain('- [ ] omega #3')
+})
+
+test("a subagent's edit is announced to the main conversation", async ($, on) => {
+  const disk: Disk = { text: START, version: 1, writes: 0 }
+  const appended: string[] = []
+  const raw = on as any
+  raw('session.append', (_: unknown, e: { message: { content: { text: string }[] } }, next: (e: unknown) => unknown) => {
+    appended.push(e.message.content.map(c => c.text).join(''))
+    return next(e)
+  })
+  raw('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  engine(on, disk)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'list' } as never)
+  await $.tool.call({ tool: 'mcp__topics-list__topics', op: 'add', text: 'by the subagent', agentId: 'agent-1' } as never)
+  await $.prompt.submit({ text: 'next' } as never)
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('by the subagent')
 })

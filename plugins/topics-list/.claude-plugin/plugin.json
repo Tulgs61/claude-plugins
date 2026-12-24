@@ -1,7 +1,7 @@
 {
   "name": "topics-list",
   "displayName": "Topics List",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A foldable topics list per repository (TOPICS.md) that you and Claude both keep. It shows in a side panel and /topics, with live GitHub and GitLab issue and PR state, and entries tick themselves when their PRs merge.",
   "author": {
     "name": "Tulgs61"

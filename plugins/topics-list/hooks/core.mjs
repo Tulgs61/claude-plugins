@@ -11,7 +11,7 @@ export const MAX_LINKS = 100;
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 
 /**
- * @typedef {{ raw: string, eol: string }} RawLine
+ * @typedef {{ raw: string, eol: string, block?: number }} RawLine
  * @typedef {{ raw: string, eol: string, indent: number, bullet: string, done: boolean, text: string }} ItemLine
  * @typedef {RawLine | ItemLine} Line
  * @typedef {{ eol: string, lines: Line[] }} Doc
@@ -22,9 +22,24 @@ const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 /** @param {Line} line @returns {line is ItemLine} */
 export const isItem = line => 'indent' in line;
 
+/** @param {string} raw */
+const indentOf = raw => /^ */.exec(raw)[0].length;
+/** Which entries a text line is nested under: its indentation, or its code block's. @param {RawLine} line */
+const textIndent = line => line.block ?? indentOf(line.raw);
+
+/**
+ * A block with no closing fence, or one that seems to have lost it, belongs to no entry as a whole: removing
+ * one must not take later entries with it. @param {Line[]} lines @param {number} from
+ */
+function split(lines, from) {
+  for (const l of lines.slice(from)) if (!isItem(l)) delete l.block;
+}
+
 /**
  * Each line keeps its own line ending (`eol`, empty on a last line without one); new lines take the
- * file's first one.
+ * file's first one. The lines of a fenced code block carry the indentation of its opening line
+ * (`block`), so the block belongs to one entry as a whole, however its content is indented. A line
+ * with a backtick after its opening ones is inline code, no fence.
  * @param {string} text @returns {Doc}
  */
 export function parse(text) {
@@ -33,27 +48,36 @@ export function parse(text) {
   /** @type {Line[]} */
   const lines = [];
   let fence = '';
+  let block = 0;
+  let opened = 0; // where the last block starts
   for (let i = 0; i < parts.length; i += 2) {
     const raw = parts[i];
     const end = parts[i + 1] ?? '';
     // Lines inside a fenced code block are text, whatever they look like. A fence closes only on a
     // line holding nothing but a fence of the same kind, at least as long.
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';
-      lines.push({ raw, eol: end });
+      lines.push({ raw, eol: end, block });
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+        fence = '';
+        // An entry less indented than the fence: a closing fence is missing somewhere above it.
+        if (lines.slice(opened).some(l => (ITEM.exec(l.raw)?.[1].length ?? block) < block)) split(lines, opened);
+      }
       continue;
     }
     if (open) {
       fence = open[1];
-      lines.push({ raw, eol: end });
+      block = indentOf(raw);
+      opened = lines.length;
+      lines.push({ raw, eol: end, block });
       continue;
     }
     const m = ITEM.exec(raw);
     if (!m) lines.push({ raw, eol: end });
     else lines.push({ raw, eol: end, indent: m[1].length, bullet: m[2], done: m[3] !== ' ', text: (m[4] ?? '').trim() });
   }
+  if (fence) split(lines, opened);
   return { eol, lines };
 }
 
@@ -97,7 +121,7 @@ export function tree(doc) {
     if (!isItem(line)) {
       // A non-blank text line ends every entry it is not indented under (as subtreeEnd does).
       if (line.raw.trim() !== '') {
-        const ind = /^ */.exec(line.raw)[0].length;
+        const ind = textIndent(line);
         while (stack.length && stack[stack.length - 1].indent >= ind) stack.pop();
       }
       return;
@@ -193,7 +217,7 @@ function subtreeEnd(/** @type {Doc} */ doc, /** @type {number} */ index) {
       else break;
     } else if (l.raw.trim() === '') {
       continue;
-    } else if (/^ */.exec(l.raw)[0].length > indent) {
+    } else if (textIndent(l) > indent) {
       last = j;
     } else break;
   }
@@ -216,6 +240,10 @@ const newItem = (doc, indent, bullet, text) => {
   return item;
 };
 
+const UNCLOSED = { error: `the new entry would land inside a code block: check that every code block in ${FILE_NAME} has its closing fence` };
+/** Whether the line at `at` still reads as an entry, not as text of an unclosed code block. @param {Doc} doc @param {number} at */
+const landed = (doc, at) => isItem(parse(serialize(doc)).lines[at]);
+
 /**
  * Adds an entry as the last child of `parent` (a target), or as the last topic when no parent.
  * @param {Doc} doc @param {{ text: string, parent?: string | null, expect?: string | null }} args
@@ -230,11 +258,13 @@ export function add(doc, { text, parent, expect }) {
     if ('error' in r) return r;
     if (r.node.depth >= MAX_DEPTH) return { error: `entries nest at most ${MAX_DEPTH} levels deep` };
     const pLine = /** @type {ItemLine} */ (doc.lines[r.node.index]);
-    const first = r.node.children[0];
-    const fLine = first ? /** @type {ItemLine} */ (doc.lines[first.index]) : null;
-    const indent = fLine ? fLine.indent : pLine.indent + 2;
+    // Like the sibling it follows: under a less indented one it would nest.
+    const last = r.node.children[r.node.children.length - 1];
+    const lLine = last ? /** @type {ItemLine} */ (doc.lines[last.index]) : null;
+    const indent = lLine ? lLine.indent : pLine.indent + 2;
     const at = subtreeEnd(doc, r.node.index) + 1;
-    insert(doc, at, [newItem(doc, indent, fLine ? fLine.bullet : pLine.bullet, t)]);
+    insert(doc, at, [newItem(doc, indent, lLine ? lLine.bullet : pLine.bullet, t)]);
+    if (!landed(doc, at)) return UNCLOSED;
     // An open child makes a ticked parent open again.
     if (pLine.done) {
       pLine.done = false;
@@ -244,9 +274,10 @@ export function add(doc, { text, parent, expect }) {
   }
   if (roots.length) {
     const lastTop = roots[roots.length - 1];
-    const ref = /** @type {ItemLine} */ (doc.lines[roots[0].index]);
+    const ref = /** @type {ItemLine} */ (doc.lines[lastTop.index]);
     const at = subtreeEnd(doc, lastTop.index) + 1;
     insert(doc, at, [newItem(doc, ref.indent, ref.bullet, t)]);
+    if (!landed(doc, at)) return UNCLOSED;
     return { ok: `added topic ${roots.length + 1} "${label(t)}"` };
   }
   // No items yet: append after the existing text, keeping one trailing newline.
@@ -254,6 +285,7 @@ export function add(doc, { text, parent, expect }) {
   if (!doc.lines.length) doc.lines.push({ raw: '# Topics', eol: doc.eol });
   for (const l of doc.lines) l.eol ||= doc.eol;
   doc.lines.push({ raw: '', eol: doc.eol }, newItem(doc, 0, '-', t), { raw: '', eol: '' });
+  if (!landed(doc, doc.lines.length - 2)) return UNCLOSED;
   return { ok: `added topic 1 "${label(t)}"` };
 }
 
@@ -464,8 +496,29 @@ export function autoTicks(doc, statuses, seen) {
     .map(n => ({ n, tokens: links(n.text) }))
     .filter(({ tokens }) => tokens.length && tokens.every(t => linkDone(statuses[t])))
     // Remembered per entry and its links: another entry with the same links still ticks.
-    .map(({ n, tokens }) => ({ path: n.path, text: n.text, key: `${tokens.join(',')}\u001d${n.key}` }))
+    .map(({ n }) => ({ path: n.path, text: n.text, key: tickKey(n) }))
     .filter(t => !seen.has(t.key));
+}
+
+/** What the auto-tick memory calls an entry. @param {Node} n */
+const tickKey = n => `${links(n.text).join(',')}\u001d${n.key}`;
+
+/**
+ * The auto-tick memory after a rename: `after` is `before` with one entry's text changed. A key holds the
+ * texts of the entry and its ancestors, so every remembered entry the rename touched gets its new key;
+ * one whose links changed gets none. An old key that names another entry now (of two with the same text,
+ * the first was renamed) is dropped. @param {Set<string>} seen @param {Doc} before @param {Doc} after
+ */
+export function carrySeen(seen, before, after) {
+  const now = flatten(tree(after));
+  const named = new Set(now.map(tickKey));
+  const moved = flatten(tree(before))
+    .map((n, i) => ({ old: tickKey(n), node: n, next: now[i] }))
+    .filter(({ old, next }) => next && seen.has(old) && tickKey(next) !== old);
+  const out = new Set(seen);
+  for (const { old } of moved) if (named.has(old)) out.delete(old);
+  for (const { node, next } of moved) if (links(node.text).sort().join() === links(next.text).sort().join()) out.add(tickKey(next));
+  return out;
 }
 
 /** A short status label: `PR open · CI ✓ · approved`. @param {Status | undefined} s */
@@ -499,14 +552,13 @@ export function fenced(/** @type {string} */ body) {
 
 /**
  * The tree as plain text: `1.2 [x] text  (#33 merged)`.
- * @param {Doc} doc @param {{ statuses?: Record<string, Status>, maxLines?: number, foldDone?: boolean }} [opts]
+ * @param {Doc} doc @param {{ statuses?: Record<string, Status>, maxLines?: number }} [opts]
  */
 export function render(doc, opts = {}) {
-  const { statuses = {}, maxLines = 200, foldDone = false } = opts;
+  const { statuses = {}, maxLines = 200 } = opts;
   const roots = tree(doc);
   if (!roots.length) return '(no entries)';
   const out = [];
-  let doneTopics = 0;
   const line = (/** @type {Node} */ n) => {
     const chips = links(n.text)
       .filter(t => statuses[t])
@@ -514,16 +566,9 @@ export function render(doc, opts = {}) {
     out.push(`${'  '.repeat(n.depth - 1)}${n.path} [${n.done ? 'x' : ' '}] ${shown(n.text)}${chips.length ? `  (${chips.join('; ')})` : ''}`);
   };
   const walk = (/** @type {Node} */ n) => (line(n), n.children.forEach(walk));
-  for (const r of roots) {
-    if (foldDone && subtreeDone(r)) {
-      doneTopics++;
-      continue;
-    }
-    walk(r);
-  }
+  roots.forEach(walk);
   let text = out.slice(0, maxLines).join('\n');
   if (out.length > maxLines) text += `\n… ${out.length - maxLines} more lines in ${FILE_NAME}`;
-  if (doneTopics) text += `\n(${doneTopics} finished topic${doneTopics === 1 ? '' : 's'} not shown)`;
   return text;
 }
 
