@@ -576,6 +576,24 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## topics-list
 
+### [0.2.3] - 2026-12-24
+
+#### Fixed
+
+- A code block nested under a topic (indented by up to 3 spaces) belongs to it as a whole, also when its
+  lines are not indented. Before, an added entry could land inside the block, and removing the entry left
+  half of the block behind, which hid the entries after it. Adding is refused where a block is never
+  closed.
+- A line of inline code in three backticks no longer hides the entries after it.
+- `list` and refused edits answer from the file as it is now, not as it was up to 2 seconds ago.
+- `gh` is always told to ask `github.com`. With `GH_HOST` set, or a login on another host only, it asked
+  that host instead.
+- A new entry takes the indentation of the sibling it follows, so in an unevenly indented list it no
+  longer nests under that sibling.
+- The note about a `TOPICS.md` that is a link or cannot be read goes away once that is no longer so.
+- An auto-ticked entry you reopened stays open after a rename of it or of a topic above it.
+- Edits a subagent makes through the topics tool are announced to the main conversation.
+
 ### [0.2.2] - 2026-12-15
 
 #### Fixed

@@ -117,6 +117,8 @@ async function poll($: $, force = false) {
     return
   }
   if (!force && next === stamp) return
+  // What the note said about the file no longer holds; a refresh sets it again when links have no state.
+  const outdated = stamp === 'refused' || next === 'missing'
   if (next === 'missing') text = null
   else {
     const body = await $.fs.read(file).catch(() => undefined)
@@ -127,7 +129,7 @@ async function poll($: $, force = false) {
     text = body
   }
   stamp = next
-  await sync($)
+  await sync($, outdated ? { note: null } : {})
 }
 
 async function snapshot($: $, path: string): Promise<{ text: string; version: number }> {
@@ -171,6 +173,39 @@ async function mutate($: $, fn: (doc: core.Doc) => core.Result, keepBackup = fal
   return { error: `${core.FILE_NAME} changed while it was being written; nothing was changed` }
 }
 
+let storing: Promise<unknown> = Promise.resolve()
+/** Changes the auto-tick memory; one change at a time, so none is lost to another. */
+function updateSeen($: $, change: (seen: Set<string>) => Set<string>): Promise<unknown> {
+  const next = storing.then(async () => $.store.set(`autoticked:${root}`, [...change(await loadSeen($))].slice(-500)))
+  storing = next.catch(quiet)
+  return next
+}
+
+// Memory keys of renames under way: known before the file is written, so an auto-tick that runs before the
+// store has them does not tick the entry again.
+const carried = new Set<string>()
+
+/** Renames an entry and keeps the auto-tick memory of it and everything under it. */
+async function renameEntry($: $, target: string, to: string, expect: string | null): Promise<core.Result> {
+  const known = await loadSeen($)
+  let before = ''
+  let after = ''
+  const r = await mutate($, doc => {
+    before = core.serialize(doc)
+    const result = core.rename(doc, target, to, expect)
+    after = core.serialize(doc)
+    for (const key of core.carrySeen(known, core.parse(before), doc)) if (!known.has(key)) carried.add(key)
+    return result
+  })
+  if ('error' in r) return r
+  await updateSeen($, seen => {
+    const kept = core.carrySeen(seen, core.parse(before), core.parse(after))
+    for (const key of seen) if (!kept.has(key)) carried.delete(key)
+    return kept
+  })
+  return r
+}
+
 async function loadSeen($: $): Promise<Set<string>> {
   const v = await $.store.get(`autoticked:${root}`)
   return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -212,8 +247,8 @@ async function refreshNow($: $) {
       const query = core.githubQuery(tokens)
       if (query) {
         const [owner, name] = info.path.split('/') as [string, string]
-        const argv = ['gh', 'api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`]
-        if (info.host !== 'github.com') argv.push('--hostname', info.host)
+        // The host is always named: without it gh asks GH_HOST, or the only host it is logged in to.
+        const argv = ['gh', 'api', 'graphql', '--hostname', info.host, '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`]
         const r = await run($, argv)
         // gh exits non-zero when one of the numbers does not exist but still prints the rest.
         let json: unknown = null
@@ -286,20 +321,19 @@ async function autoTick($: $, fresh: Record<string, TopicsStatus>) {
   // Rebuilt on every attempt: mutate runs the edit again after a lost write.
   let ticks: { path: string; text: string; key: string }[] = []
   const r = await mutate($, doc => {
-    ticks = core.autoTicks(doc, fresh, known)
+    ticks = core.autoTicks(doc, fresh, new Set([...known, ...carried]))
     for (const t of ticks) core.setDone(doc, t.path, true)
     return ticks.length ? { ok: 'ticked' } : { error: 'nothing to tick' }
   })
   if (!('ok' in r)) return
-  for (const t of ticks) known.add(t.key)
-  await $.store.set(`autoticked:${root}`, [...known].slice(-500))
+  await updateSeen($, seen => new Set([...seen, ...ticks.map(t => t.key)]))
   $.ui.toast(`Topics: ticked ${ticks.map(t => `“${core.shown(t.text).slice(0, 60)}”`).join(', ')}: links finished`)
 }
 
 const treeText = () => (text === null ? `No ${core.FILE_NAME} yet.` : core.render(core.parse(text), { statuses }))
-/** The current list for Claude, fenced as data; marks it seen. */
-const forClaude = () => {
-  claudeSaw = text
+/** The current list for Claude, fenced as data; marks it seen, unless a subagent asked. */
+const forClaude = (subagent = false) => {
+  if (!subagent) claudeSaw = text
   return text === null ? `No ${core.FILE_NAME} exists yet.` : core.fenced(treeText())
 }
 
@@ -347,6 +381,8 @@ export const register: Register = (on, options) => {
     realRoot = (await $.fs.stat(root, { resolve: true }).catch(() => null))?.realPath?.replace(/[\\/]+$/, '') ?? null
     stamp = ''
     await poll($, true)
+    // The panel's state outlives a session; what it said about the file then is checked anew above.
+    if (stamp !== 'refused') await sync($, { note: null })
     await $.command.register({
       name: 'topics',
       description: 'Open the topics list (TOPICS.md) in a side panel',
@@ -411,11 +447,12 @@ export const register: Register = (on, options) => {
     const v = await read($, view)
     const setView = (fn: (v: TopicsView) => Partial<TopicsView>) => update($, view, cur => ({ ...cur, ...fn(cur) }))
     // A refused edit (the list changed, a write lost) is shown, not swallowed.
-    const act = async (fn: (d: core.Doc) => core.Result, keepBackup = false) => {
-      const r = await mutate($, fn, keepBackup).catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
+    const reported = async (edit: Promise<core.Result>) => {
+      const r = await edit.catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
       if ('error' in r) $.ui.toast(`Topics: ${r.error}`)
       return r
     }
+    const act = (fn: (d: core.Doc) => core.Result, keepBackup = false) => reported(mutate($, fn, keepBackup))
     const doc = core.parse(v.text ?? '')
     const roots = core.tree(doc)
     const all = core.flatten(roots)
@@ -434,7 +471,7 @@ export const register: Register = (on, options) => {
       }
       const r =
         m.kind === 'rename' && node
-          ? await act(d => core.rename(d, node.path, value, node.text))
+          ? await reported(renameEntry($, node.path, value, node.text))
           : await act(d => core.add(d, { text: value, parent: node?.path ?? null, expect: node?.text ?? null }))
       if (!('ok' in r)) return
       // Unfold the parent so the new child shows.
@@ -552,14 +589,21 @@ export const register: Register = (on, options) => {
 
   on('tool.run', { tool: TOOL }, async ($, e) => {
     const input = e as unknown as core.Op
-    if (input.op === 'list') return { result: forClaude() }
+    // A subagent's edits are news to the main conversation, so they do not count as seen by it.
+    const subagent = !!(e as { agentId?: string }).agentId
+    // The file may have changed since the last poll.
+    const current = async () => (await poll($).catch(quiet), forClaude(subagent))
+    if (input.op === 'list') return { result: await current() }
     const destructive = input.op === 'remove' || input.op === 'prune'
     const existed = text !== null
-    const r = await mutate($, doc => core.apply(doc, input), destructive)
-    if ('error' in r) return { deny: `${r.error}\n\n${forClaude()}` }
+    const r =
+      input.op === 'rename'
+        ? await renameEntry($, input.target ?? '', input.text ?? '', typeof input.expect === 'string' ? input.expect : null)
+        : await mutate($, doc => core.apply(doc, input), destructive)
+    if ('error' in r) return { deny: `${r.error}\n\n${await current()}` }
     // The first entry creates the list: show the panel then, never again on its own.
     if (!existed && text !== null) void openPane($).catch(quiet)
-    return { result: `${r.ok}\n\n${forClaude()}` }
+    return { result: `${r.ok}\n\n${await current()}` }
   }).catch(() => ({ deny: 'The topics tool failed; edit TOPICS.md directly or retry.' }))
 
   // A thread keeps the system prompt it was first sent, so changes made by the user or another

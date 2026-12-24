@@ -2,8 +2,8 @@
 import type { TopicsStatus } from '../types'
 
 export type Status = TopicsStatus
-export type RawLine = { raw: string }
-export type ItemLine = { raw: string; indent: number; bullet: string; done: boolean; text: string }
+export type RawLine = { raw: string; eol: string; block?: number }
+export type ItemLine = { raw: string; eol: string; indent: number; bullet: string; done: boolean; text: string }
 export type Line = RawLine | ItemLine
 export type Doc = { eol: string; lines: Line[] }
 export type Node = {
@@ -55,10 +55,11 @@ export function autoTicks(
   statuses: Record<string, Status>,
   seen: Set<string>,
 ): { path: string; text: string; key: string }[]
+export function carrySeen(seen: Set<string>, before: Doc, after: Doc): Set<string>
 export function chip(s: Status | undefined): string
 export function render(
   doc: Doc,
-  opts?: { statuses?: Record<string, Status>; maxLines?: number; foldDone?: boolean },
+  opts?: { statuses?: Record<string, Status>; maxLines?: number },
 ): string
 export function counts(doc: Doc): { open: number; done: number }
 export const MAX_ITEM_CHARS: number

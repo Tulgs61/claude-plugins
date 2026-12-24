@@ -112,7 +112,8 @@ authenticated `gh` or `glab`, or without a matching remote, the panel shows the 
 says why.
 
 **Auto-tick.** An open entry whose links are all finished (a PR merged, an issue closed) is ticked, and
-a toast says so. A GitHub issue closed as "not planned" or a PR closed without merging does not count. If you reopen an auto-ticked entry, it stays open: the same links never tick it twice.
+a toast says so. A GitHub issue closed as "not planned" or a PR closed without merging does not count. If you reopen an auto-ticked entry, it stays open: the same links never tick it twice, also
+after you rename it or a topic above it in the panel or through Claude.
 
 Ticking an entry never writes to GitHub or GitLab, and the plugin creates, closes or edits no issue.
 

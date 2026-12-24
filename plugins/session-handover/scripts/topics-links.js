@@ -25,28 +25,43 @@ const ALWAYS_ALLOWED = ['github.com', 'gitlab.com'];
 
 // ---- reading TOPICS.md ----------------------------------------------------------------------
 
+// A block with no closing fence, or one holding an entry less indented than its fence (so one seems to be
+// missing), belongs to no entry as a whole.
+function split(lines, from) {
+  for (const l of lines.slice(from)) delete l.block;
+}
+
 // Item lines with their indentation; lines inside a fenced code block are text, whatever they look
-// like. A fence closes only on a line holding nothing but a fence of the same kind, at least as long.
+// like. A fence closes only on a line holding nothing but a fence of the same kind, at least as long; a line
+// with a backtick after its opening ones is inline code. The lines of a block carry the indentation of the opening one (`block`): the block belongs to one entry as a whole.
 function parse(text) {
   const lines = [];
   let fence = '';
+  let block = 0;
+  let opened = 0; // where the last block starts
   for (const raw of String(text ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';
-      lines.push({ raw });
+      lines.push({ raw, block });
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+        fence = '';
+        if (lines.slice(opened).some(l => (ITEM.exec(l.raw)?.[1].length ?? block) < block)) split(lines, opened);
+      }
       continue;
     }
     if (open) {
       fence = open[1];
-      lines.push({ raw });
+      block = /^ */.exec(raw)[0].length;
+      opened = lines.length;
+      lines.push({ raw, block });
       continue;
     }
     const m = ITEM.exec(raw);
     if (!m) lines.push({ raw });
     else lines.push({ raw, indent: m[1].length, done: m[3] !== ' ', text: (m[4] ?? '').trim() });
   }
+  if (fence) split(lines, opened);
   return lines;
 }
 
@@ -57,7 +72,7 @@ function tree(text) {
   for (const line of parse(text)) {
     if (!('indent' in line)) {
       if (line.raw.trim() !== '') {
-        const ind = /^ */.exec(line.raw)[0].length;
+        const ind = line.block ?? /^ */.exec(line.raw)[0].length;
         while (stack.length && stack[stack.length - 1].indent >= ind) stack.pop();
       }
       continue;
@@ -442,7 +457,7 @@ function baselineOf(handoverText) {
   let inSection = false;
   let value = null;
   for (const raw of String(handoverText ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';

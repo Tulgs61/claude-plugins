@@ -213,11 +213,10 @@ test('chip labels', () => {
 test('render, counts and the prompt section', () => {
   const d = doc();
   const st = { '#33': { kind: 'pr', state: 'open', ci: 'pass' } };
-  const text = core.render(d, { statuses: st, foldDone: true });
+  const text = core.render(d, { statuses: st });
   assert.match(text, /^1 \[ \] tasks-ledger: scoped prune #33 {2}\(#33 PR open · CI ✓\)$/m);
   assert.match(text, /^ {4}1\.2\.1 \[ \] test rev15$/m);
-  assert.doesNotMatch(text, /release 0\.6\.0/);
-  assert.match(text, /\(1 finished topic not shown\)/);
+  assert.match(text, /release 0\.6\.0/);
   assert.match(core.render(d, { maxLines: 2 }), /… 5 more lines/);
   assert.equal(core.render(core.parse('')), '(no entries)');
   assert.deepEqual(core.counts(d), { open: 2, done: 1 });
@@ -371,4 +370,100 @@ test('expect matches an entry over 200 characters or with a fence as it was show
   assert.ok('error' in core.resolve(doc, '1', 'something else'), 'a different entry is still refused');
   const twin = core.parse(`- [ ] ${'p'.repeat(199)}B tail of the second\n`);
   assert.ok('error' in core.resolve(twin, '1', `${'p'.repeat(199)}A completely different tail`), 'a full expect for a twin prefix is refused');
+});
+
+// A code block nested under an entry whose lines are not indented (a pasted command, say).
+const FENCED_CHILD = '- [ ] a\n  ```sh\nnpm run x\n  - [ ] not an entry\n  ```\n  - [ ] child\n- [ ] b\n';
+
+test('a nested code block with unindented lines belongs to its entry as a whole', () => {
+  const texts = t => core.flatten(core.tree(core.parse(t))).map(n => `${n.path} ${n.text}`);
+  assert.deepEqual(texts(FENCED_CHILD), ['1 a', '1.1 child', '2 b']);
+
+  let d = core.parse(FENCED_CHILD);
+  assert.ok('ok' in core.add(d, { text: 'new', parent: '1' }));
+  assert.deepEqual(texts(core.serialize(d)), ['1 a', '1.1 child', '1.2 new', '2 b']);
+
+  d = core.parse(FENCED_CHILD);
+  assert.ok('ok' in core.remove(d, '1'));
+  assert.equal(core.serialize(d), '- [ ] b\n');
+
+  d = core.parse('- [x] a\n  ```\nx\n  ```\n- [ ] b\n');
+  core.prune(d);
+  assert.equal(core.serialize(d), '- [ ] b\n');
+
+  d = core.parse('- [ ] only\n  ```\nx\n  ```\n');
+  assert.ok('ok' in core.add(d, { text: 'next' }));
+  assert.equal(core.serialize(d), '- [ ] only\n  ```\nx\n  ```\n- [ ] next\n');
+});
+
+test('add refuses a place inside a code block that is never closed', () => {
+  for (const [text, args] of [
+    ['- [ ] a\n  ```\n  x\n', { text: 'new', parent: '1' }],
+    ['- [ ] a\n  ```\n  x\n', { text: 'new' }],
+    ['# Topics\n```\nx\n', { text: 'new' }],
+  ]) {
+    const r = core.add(core.parse(text), args);
+    assert.match(r.error, /code block/);
+  }
+});
+
+test('remove and prune take no later entry along when a code block is never closed or is inline code', () => {
+  for (const middle of ['  ```\n  x\n', '  ```npm run x``` fixes it\n']) {
+    const text = `- [x] a\n${middle}- [ ] b\n- [ ] c\n`;
+    for (const edit of [d => core.prune(d), d => core.remove(d, '1')]) {
+      const d = core.parse(text);
+      assert.ok('ok' in edit(d));
+      assert.equal(core.serialize(d), '- [ ] b\n- [ ] c\n');
+    }
+  }
+});
+
+test('remove and prune keep the entries after a block that lost its closing fence', () => {
+  for (const opener of ['```sh', '```']) {
+    const rest = `- [ ] b\n  ${opener}\n  y\n  \`\`\`\n- [ ] c\n`;
+    for (const edit of [d => core.prune(d), d => core.remove(d, '1')]) {
+      const d = core.parse(`- [x] a\n  \`\`\`\n  x\n${rest}`);
+      assert.ok('ok' in edit(d));
+      assert.equal(core.serialize(d), rest);
+    }
+  }
+});
+
+test('add keeps its level when the siblings are indented unevenly', () => {
+  let d = core.parse('  - [ ] a\n- [ ] b\n');
+  assert.match(core.add(d, { text: 'new' }).ok, /added topic 3/);
+  assert.deepEqual(core.tree(core.parse(core.serialize(d))).map(n => n.text), ['a', 'b', 'new']);
+
+  d = core.parse('- [ ] p\n    - [ ] x\n  - [ ] y\n');
+  assert.ok('ok' in core.add(d, { text: 'new', parent: '1' }));
+  assert.deepEqual(core.tree(core.parse(core.serialize(d)))[0].children.map(n => n.text), ['x', 'y', 'new']);
+});
+
+test('a rename carries the auto-tick memory over, unless the links change', () => {
+  const st = { '#1': { kind: 'issue', state: 'closed' }, '#2': { kind: 'issue', state: 'closed' } };
+  const before = '- [ ] Auth\n  - [ ] login #1\n';
+  const seen = new Set(core.autoTicks(core.parse(before), st, new Set()).map(t => t.key));
+  assert.equal(seen.size, 1);
+  const renamed = (target, text) => {
+    const d = core.parse(before);
+    core.rename(d, target, text);
+    return core.autoTicks(d, st, core.carrySeen(seen, core.parse(before), d)).length;
+  };
+  assert.equal(renamed('1', 'Auth v2'), 0, 'the parent is renamed');
+  assert.equal(renamed('1.1', 'sign-in #1'), 0, 'the entry is renamed');
+  const two = core.parse('- [ ] a #1 #2\n');
+  const both = new Set(core.autoTicks(two, st, new Set()).map(t => t.key));
+  const swapped = core.parse('- [ ] a #2 #1\n');
+  assert.equal(core.autoTicks(swapped, st, core.carrySeen(both, two, swapped)).length, 0, 'the same links in another order');
+  assert.equal(renamed('1.1', 'sign-in #2'), 1, 'another link is another reason to tick');
+});
+
+test('auto-tick memory: renaming one of two entries with the same text leaves the other its own memory', () => {
+  const before = '- [ ] fix #1\n- [ ] fix #1\n';
+  const st = { '#1': { kind: 'issue', state: 'closed' } };
+  const first = core.autoTicks(core.parse(before), st, new Set())[0];
+  assert.equal(first.path, '1');
+  const d = core.parse(before);
+  core.rename(d, '1', 'mend #1');
+  assert.deepEqual(core.autoTicks(d, st, core.carrySeen(new Set([first.key]), core.parse(before), d)).map(t => t.path), ['2']);
 });
