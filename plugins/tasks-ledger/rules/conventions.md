@@ -125,7 +125,7 @@ the file (committed, so every worktree has it).
 - Task-implementers run it before they finish, and the tasks workflow re-runs it in every task
   worktree and on the integration branch (after the ledger's `setup`, followed by its `suite`). On the
   integration branch it is skipped when it would only repeat the workflow's own run in the task's worktree:
-  the same command on the same files (see "Skipped merge checks" in the plugin's README).
+  the same command on the same files, ignored ones compared by name only (see "Skipped merge checks" in the plugin's README).
 - Change `verify.cmd` outside a run: `tasks-git` `verify` and `merge` run the `verify.cmd` committed
   on the task's base and refuse a task whose branch changes it, in any letter case.
 - The command runs with your user's rights. Read the command `approve` shows before you type `yes`.

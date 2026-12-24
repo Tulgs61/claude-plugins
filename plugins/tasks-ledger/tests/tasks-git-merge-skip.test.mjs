@@ -45,6 +45,7 @@ function skipSandbox(t, { ignore = [], files = {}, ...opts } = {}) {
   return sb;
 }
 
+const posix = { skip: process.platform === 'win32' };
 const tree = (sb, ref) => sb.git(sb.repo, 'rev-parse', `${ref}^{tree}`);
 
 function assertSkipped(sb, id, ran = ['setup']) {
@@ -73,7 +74,7 @@ function assertChecked(sb, id, reason, ran = ['setup', 'verify']) {
 test('a first task: the merge runs setup only, and says why', t => {
   const sb = skipSandbox(t, { tasks: [task('T1')] });
   sb.work('T1');
-  assert.deepEqual(Object.keys(sb.taskOf('T1').verifyPassed).sort(), ['command', 'commit']);
+  assert.deepEqual(Object.keys(sb.taskOf('T1').verifyPassed).sort(), ['command', 'commit', 'files']);
   assert.equal(sb.taskOf('T1').verifyPassed.commit, sb.sha(sb.repo, `task/${TOPIC}/T1`));
   assertSkipped(sb, 'T1');
   assert.match(sb.taskOf('T1').evidence, /checks: setup passed, verify skipped/);
@@ -176,15 +177,16 @@ for (const [name, record] of [
   ['text', 'yes'],
   ['null', null],
   ['a list', []],
-  ['a commit that is no hash', { commit: 'HEAD', command: CHECK }],
-  ['no command', { commit: null }],
+  ['a commit that is no hash', { commit: 'HEAD' }],
+  ['no command', { command: undefined }],
+  ['no files', { files: undefined }],
 ]) {
   test(`a malformed record (${name}) means the full check, not a failure`, t => {
     const sb = skipSandbox(t, { tasks: [task('T1')] });
     sb.work('T1');
     const L = sb.ledger();
-    const tip = L.tasks[0].verifyPassed.commit;
-    L.tasks[0].verifyPassed = record && record.commit === null ? { commit: tip } : record;
+    const whole = record !== null && typeof record === 'object' && !Array.isArray(record);
+    L.tasks[0].verifyPassed = whole ? { ...L.tasks[0].verifyPassed, ...record } : record;
     sb.writeLedger(L);
     assertChecked(sb, 'T1', 'no verified commit on record');
   });
@@ -305,7 +307,7 @@ test('an ignored file only the task\'s worktree has means the full check, which 
   sb.git(sb.repo, 'push', '-q', 'origin', 'main');
   sb.ok('verify', 'T1');
   sb.checks();
-  assertChecked(sb, 'T1', "ignored files only in the task's worktree: cfg/dev.local");
+  assertChecked(sb, 'T1', "files differ from the task's worktree: cfg/dev.local");
 });
 
 test('a dependency file changed by this task or an earlier one means the full check, when there is a setup', t => {
@@ -322,7 +324,11 @@ test('a dependency file changed by this task or an earlier one means the full ch
   assertSkipped(bare, 'T1', []);
 });
 
-for (const [rel, counts] of [['requirements/dev.txt', true], ['Cargo.lock', true], ['docs/my-package.json', false], ['package.json/readme.md', false]]) {
+for (const [rel, counts] of [
+  ['requirements/prod/base.txt', true], ['requirements.in', true], ['constraints.txt', true], ['setup.py', true], ['.npmrc', true],
+  ['patches/a+1.0.patch', true], ['lib/x.gemspec', true], ['gems.locked', true], ['go.work.sum', true], ['.yarnrc.yml', true], ['Cargo.lock', true],
+  ['docs/my-package.json', false], ['package.json/readme.md', false],
+]) {
   test(`${rel} ${counts ? 'counts' : 'does not count'} as a dependency file`, t => {
     const sb = skipSandbox(t, { tasks: [task('T1')] });
     sb.work('T1', { rel });
@@ -336,4 +342,100 @@ test('a task worktree that is gone means the full check', t => {
   const w = sb.work('T1');
   sb.git(sb.repo, 'worktree', 'remove', w);
   assertChecked(sb, 'T1', "the task's worktree is gone");
+});
+
+// ---- differences git status does not show --------------------------------------------------------------
+
+test('an empty folder only the task\'s worktree has means the full check', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  sb.work('T1', { before: w => mkdirSync(path.join(w, 'out')) });
+  assertChecked(sb, 'T1', "files differ from the task's worktree: out");
+});
+
+test('an executable bit git does not record (core.fileMode false) means the full check', posix, t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  sb.git(sb.repo, 'config', 'core.fileMode', 'false');
+  sb.work('T1', { before: w => chmodSync(path.join(w, 'T1.txt'), 0o755) });
+  assertChecked(sb, 'T1', "files differ from the task's worktree: T1.txt");
+});
+
+test('line endings that differ from a fresh checkout mean the full check', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], files: { '.gitattributes': '*.txt text eol=crlf\n' } });
+  sb.work('T1');
+  assertChecked(sb, 'T1', "files differ from the task's worktree: T1.txt");
+});
+
+test('content a clean filter strips means the full check', posix, t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], files: { '.gitattributes': '*.nb filter=strip\n' } });
+  sb.git(sb.repo, 'config', 'filter.strip.clean', 'grep -v OUTPUT');
+  sb.work('T1', { rel: 'a.nb', text: 'code\nOUTPUT\n' });
+  assertChecked(sb, 'T1', "files differ from the task's worktree: a.nb");
+});
+
+test('a file setup changes and hides from git means the full check', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], setup: null });
+  sb.work('T1');
+  sb.writeLedger({ ...sb.ledger(), setup: 'git update-index --assume-unchanged README.md && echo hidden >> README.md' });
+  assertChecked(sb, 'T1', "files differ from the task's worktree: README.md", ['verify']);
+});
+
+test('an ignored file and an ignored folder of the same name differ', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], ignore: ['cache'] });
+  sb.work('T1', { before: w => sb.write(w, 'cache', 'a file\n') });
+  sb.write(sb.integration, 'cache/x', 'in a folder\n');
+  assertChecked(sb, 'T1', "files differ from the task's worktree: cache");
+});
+
+test('an ignored file that verify saw and that is gone at the merge means the full check', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], ignore: ['*.local'] });
+  sb.work('T1', { before: w => sb.write(w, 'dev.local', 'x\n'), after: w => rmSync(path.join(w, 'dev.local')) });
+  assertChecked(sb, 'T1', "the task's worktree changed after verify");
+});
+
+// ---- the run's start ---------------------------------------------------------------------------------------
+
+test('a dependency change of this run still counts after the base took it in and the run was resumed', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1'), task('T2', [], ['T1'])], files: { 'package.json': '{}\n' } });
+  const start = sb.sha(sb.repo, 'origin/main');
+  assert.equal(sb.ledger().startCommit, start);
+  sb.work('T1', { rel: 'package.json', text: '{"a":1}\n' });
+  sb.ok('merge', 'T1');
+  sb.ok('finish', 'stopped', 'later', 'run-one');
+  sb.git(sb.repo, 'push', '-q', 'origin', `task/${TOPIC}/T1:main`);
+  sb.ok('prepare', 'run-two');
+  assert.equal(sb.ledger().startCommit, start, 'recorded once');
+  sb.work('T2');
+  assertChecked(sb, 'T2', 'dependencies changed in this run: package.json');
+});
+
+test('a run whose start is not on record gets the full check, and a resume does not invent one', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1'), task('T2', [], ['T1'])] });
+  sb.work('T1');
+  sb.ok('merge', 'T1');
+  sb.ok('finish', 'stopped', 'later', 'run-one');
+  const { startCommit, ...older } = sb.ledger();
+  assert.match(startCommit, /^[0-9a-f]{40}$/);
+  sb.writeLedger(older);
+  sb.git(sb.repo, 'push', '-q', 'origin', `task/${TOPIC}/integration:main`);
+  sb.ok('prepare', 'run-two');
+  assert.equal('startCommit' in sb.ledger(), false);
+  sb.work('T2');
+  assertChecked(sb, 'T2', "the run's start is not on record");
+});
+
+test('a git command that fails while comparing means the full check', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  sb.work('T1');
+  sb.writeLedger({ ...sb.ledger(), startCommit: 'a'.repeat(40) });
+  assertChecked(sb, 'T1', 'could not compare with the verified commit: git diff');
+});
+
+test('a verify command that makes a commit itself leaves no record', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  sb.commit(sb.repo, '.claude/verify.cmd', `${CHECK} && git commit -q --allow-empty -m "by the check"\n`);
+  sb.git(sb.repo, 'push', '-q', 'origin', 'main');
+  const w = sb.ok('worktree', 'T1');
+  sb.commit(w.worktree, 'a.txt', 'a\n');
+  assert.equal(sb.ok('verify', 'T1').verify, 'passed');
+  assert.equal('verifyPassed' in sb.taskOf('T1'), false);
 });

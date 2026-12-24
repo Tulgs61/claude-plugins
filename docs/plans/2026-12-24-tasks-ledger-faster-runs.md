@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 branch: feature/tasks-ledger-faster-runs
 ---
 
@@ -92,6 +92,20 @@ files and costs an install per verify. Not proposed.
 **Evidence.** `checks: setup passed, verify skipped (merged tree is that of <sha>, which verify passed on)`; after a
 full check, `checks: setup passed, verify passed (not skipped: <reason>), suite passed`. The `merge` answer carries
 `checkSkipped: true`, and `workflows/tasks-engine.js` adds `, combined check skipped` to the task's note.
+
+**Changed after the code review.** The review reproduced wrong skips that equal trees and a clean `git status` do not
+show, so the comparison became stricter than the table above:
+
+- Both worktrees are read from the disk after `setup`: every folder (an empty one is invisible to git), and every file
+  with its bytes and executable bit (`core.fileMode=false`, line endings, clean filters, letter case). An ignored entry
+  counts by name and by file or folder. Everything in the task's worktree must be in the integration worktree; evidence:
+  `files differ from the task's worktree: <up to 3>`. This replaces the last row. On the worktrees of a past run
+  (about 1000 files) it takes 0.13 s each.
+- `verifyPassed` also holds `files`, a digest of that reading right after the check, so a file deleted between verify and
+  merge is noticed (`the task's worktree changed after verify`).
+- `prepare` records the run's start once as the ledger's `startCommit`. A merge base computed at the merge loses the
+  changes the base branch has taken in meanwhile. Without it (older ledgers) a run with a `setup` gets the full check.
+- The dependency list also covers settings, patches and the less common manifests of the same package managers.
 
 ## b) Planning rules
 

@@ -45,11 +45,13 @@ const TAIL_MAX = 2000;
 const JOINED_LINE_TRIES = 64;
 const PERMANENT_BRANCHES = ['main', 'master', 'develop', 'trunk'];
 const COMMIT_RE = /^[0-9a-f]{40,64}$/;
-// Manifests and lock files of the common package managers, in any folder of the repository.
+// What the common package managers install from: manifests, lock files, their settings and patches, in
+// any folder of the repository.
 const DEPENDENCY_FILE_RE = new RegExp(`(?:^|/)(?:${[
-  'package\\.json', 'package-lock\\.json', 'npm-shrinkwrap\\.json', 'yarn\\.lock', 'pnpm-lock\\.yaml', 'pnpm-workspace\\.yaml', 'bun\\.lockb?',
-  'requirements[^/]*\\.txt', 'requirements/[^/]+\\.txt', 'pyproject\\.toml', 'poetry\\.lock', 'uv\\.lock', 'Pipfile(?:\\.lock)?',
-  'Cargo\\.(?:toml|lock)', 'go\\.(?:mod|sum|work)', 'Gemfile(?:\\.lock)?', 'composer\\.(?:json|lock)',
+  'package\\.(?:json5?|yaml)', 'package-lock\\.json', 'npm-shrinkwrap\\.json', '\\.npmrc', 'patches/.+',
+  'yarn\\.lock', '\\.yarnrc(?:\\.yml)?', '\\.yarn/.+', 'pnpm-lock\\.yaml', 'pnpm-workspace\\.yaml', '\\.pnpmfile\\.c?js', 'bun\\.lockb?', 'bunfig\\.toml',
+  '(?:requirements|constraints)[^/]*\\.(?:txt|in)', 'requirements/.+\\.(?:txt|in)', 'pyproject\\.toml', 'setup\\.(?:py|cfg)', 'poetry\\.(?:lock|toml)', 'uv\\.(?:lock|toml)', 'Pipfile(?:\\.lock)?',
+  'Cargo\\.(?:toml|lock)', 'go\\.(?:mod|sum|work|work\\.sum)', 'Gemfile(?:\\.lock)?', 'gems\\.(?:rb|locked)', '[^/]+\\.gemspec', 'composer\\.(?:json|lock)',
 ].join('|')})$`, 'i');
 // How many tasks the engine runs at once: the ledger's `maxParallel`, else the default.
 const DEFAULT_PARALLEL = 3;
@@ -1215,6 +1217,11 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
       else gitOk(root, 'worktree', 'add', '-q', '-b', intBranch, integration, start);
     }
 
+    // The commit the run starts from, recorded once: while no task is merged, the integration branch is
+    // still at it. Dependency changes of the run are counted from there, whatever the base takes in later.
+    const tip = gitOk(integration, 'rev-parse', 'HEAD');
+    const startCommit = git(root, 'merge-base', '--is-ancestor', tip, start).status === 0 ? tip : null;
+
     if (L.setup) {
       const c = shellCheck(L, L.setup, integration);
       if (!c.ok) fail(`setup \`${L.setup}\` failed in ${integration} with exit ${c.code}`, { tail: c.tail });
@@ -1243,6 +1250,7 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
       ctx.L.runStatus = 'running';
       ctx.L.stopReason = null;
       ctx.L.integrationBranch = intBranch;
+      if (startCommit !== null && ctx.L.startCommit === undefined && !ctx.L.tasks.some(t => t.status === 'merged')) ctx.L.startCommit = startCommit;
       warnings.push(...consume(persistLedger(ctx)));
       return ids;
     });
@@ -1376,20 +1384,63 @@ function refuseVerifyCmdChange(ctx, t) {
   }
 }
 
-// Whether a check that just ran in `worktree` saw exactly the files of `commit`: HEAD is still there,
-// nothing is changed or untracked, no file is hidden from git status (skip-worktree, assume-unchanged)
-// and there is no submodule, whose files a commit does not hold. Any failing git command means no.
-function checkedCommitOnly(worktree, commit) {
+// The ignored files and folders of a worktree as git matches them, a folder that is ignored as a whole
+// as one entry, without its trailing slash.
+const ignoredEntries = worktree =>
+  gitOk(worktree, 'status', '--porcelain', '-z', '--no-renames', '--ignored=matching', '--untracked-files=all')
+    .split('\0').filter(l => l.startsWith('!! ')).map(l => l.slice(3).replace(/\/$/, ''));
+
+// What is on disk in a worktree, as Map(path -> description): every folder, and every file with its
+// executable bit and the hash of its bytes, read from the disk, because git status does not show every difference
+// (empty folders, core.fileMode, line endings, clean filters, letter case). An ignored entry counts by its
+// name and by whether it is a folder, links followed (node_modules may be a folder in one worktree and a
+// link in another); its content is not read.
+function filesOnDisk(worktree) {
+  const ignored = new Set(ignoredEntries(worktree).map(p => p.normalize()));
+  const files = new Map();
+  const walk = dir => {
+    for (const name of fs.readdirSync(path.join(worktree, dir)).sort()) {
+      if (dir === '' && name === '.git') continue;
+      const rel = dir === '' ? name : `${dir}/${name}`;
+      const full = path.join(worktree, rel);
+      const st = fs.lstatSync(full);
+      if (ignored.has(rel.normalize())) {
+        const target = st.isSymbolicLink() ? fs.statSync(full, { throwIfNoEntry: false }) : st;
+        files.set(rel, `ignored ${target && target.isDirectory() ? 'folder' : 'file'}`);
+      } else if (st.isDirectory()) {
+        files.set(rel, 'folder');
+        walk(rel);
+      } else if (st.isSymbolicLink()) {
+        files.set(rel, `link ${fs.readlinkSync(full)}`);
+      } else if (st.isFile()) {
+        files.set(rel, `file ${st.mode & 0o100 ? 'x' : '-'} ${crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex')}`);
+      } else {
+        fail(`${rel} is neither a file, a folder nor a link`);
+      }
+    }
+  };
+  walk('');
+  return files;
+}
+
+const digestOf = files => crypto.createHash('sha256').update(JSON.stringify([...files])).digest('hex');
+
+// The record of a check that just passed in `worktree` on `commit`, or null when it may have seen other
+// files than the commit's: HEAD moved, something is changed or untracked, a file is hidden from git
+// status (skip-worktree, assume-unchanged), or there is a submodule, whose files a commit does not hold.
+// `files` is the digest of what was on disk. Any failure means no record.
+function verifyRecord(worktree, commit, command) {
   try {
-    return gitOk(worktree, 'rev-parse', 'HEAD') === commit
+    const clean = gitOk(worktree, 'rev-parse', 'HEAD') === commit
       && gitOk(worktree, 'status', '--porcelain', '--untracked-files=all') === ''
       && gitOk(worktree, 'ls-files', '-v', '-s', '-z').split('\0').every(l => l === '' || (l.startsWith('H ') && !l.startsWith('H 160000 ')));
+    return clean ? { command, commit, files: digestOf(filesOnDisk(worktree)) } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// Writes the task's `verifyPassed` (the commit the check passed on and the command it ran), or removes
+// Writes the task's `verifyPassed` (the commit, the command and the files the check passed on), or removes
 // it for `record` null. Best effort: the answer of a check never depends on this write. Without a
 // record the merge runs the full check, and an outdated one counts only for the branch's tip, which the
 // engine merges only after a verify that passed on it.
@@ -1425,7 +1476,7 @@ function opVerify(ctx, [id]) {
   if (dirty.length) fail(`${id}: uncommitted changes in ${worktree}`, { dirty });
 
   const c = shellCheck(ctx.L, command, worktree);
-  recordVerify(ctx, id, c.ok && checkedCommitOnly(worktree, commit) ? { commit, command } : null);
+  recordVerify(ctx, id, c.ok ? verifyRecord(worktree, commit, command) : null);
   if (!c.ok) fail(`${id}: verify.cmd exited ${c.code}`, { tail: c.tail });
 
   return { id, commits, verify: 'passed', tail: c.tail };
@@ -1512,21 +1563,16 @@ function opMerge(ctx, [id]) {
   return withMergeLock(integration, () => mergeUnderLock(ctx, id, intBranch, integration));
 }
 
-// The ignored files and folders of a worktree, a folder that is ignored as a whole as one entry
-// without its trailing slash (node_modules may be a folder in one worktree and a link in another).
-const ignoredEntries = worktree =>
-  gitOk(worktree, 'ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z').split('\0').filter(Boolean).map(p => p.replace(/\/$/, ''));
-
 // Why the merge in progress in `integration` still needs its verify command and suite, or null when
 // they would only repeat the helper's own verify of the task: the same command on the same files. An
-// equal tree covers committed files only, so whatever else can make the two worktrees differ counts as
-// well: ignored files, and packages installed before a dependency changed in this run (only `setup`,
-// which runs in the integration worktree, follows such a change). Runs after `setup`; every doubt, a
-// failing git command included, is a reason.
+// equal tree covers committed content only, so the two worktrees are compared on disk as well, and packages
+// installed before a dependency changed in this run count as a difference (only `setup`, which runs in
+// the integration worktree, follows such a change). Runs after `setup`; every doubt, a failing git
+// command included, is a reason. Not compared: the content of ignored files and folders.
 function whyCheckAgain(ctx, t, branch, integration, checkCommand) {
   const { L } = ctx;
   const v = t.verifyPassed;
-  if (!v || typeof v !== 'object' || typeof v.commit !== 'string' || !COMMIT_RE.test(v.commit) || typeof v.command !== 'string') {
+  if (!v || typeof v !== 'object' || typeof v.commit !== 'string' || !COMMIT_RE.test(v.commit) || typeof v.command !== 'string' || typeof v.files !== 'string') {
     return 'no verified commit on record';
   }
   try {
@@ -1537,16 +1583,18 @@ function whyCheckAgain(ctx, t, branch, integration, checkCommand) {
     if (merged !== gitOk(ctx.root, 'rev-parse', `${v.commit}^{tree}`)) return "the merged tree differs from the task's";
     if (gitOk(integration, 'diff', '--name-only')) return 'setup changed tracked files';
     if (L.setup) {
-      const start = gitOk(ctx.root, 'merge-base', resolveStartRef(ctx), v.commit);
-      const changed = gitOk(ctx.root, 'diff', '--name-only', '--no-renames', '-z', start, merged).split('\0');
+      if (typeof L.startCommit !== 'string' || !COMMIT_RE.test(L.startCommit)) return "the run's start is not on record";
+      const changed = gitOk(ctx.root, 'diff', '--name-only', '--no-renames', '-z', L.startCommit, merged).split('\0');
       const dependency = changed.find(p => DEPENDENCY_FILE_RE.test(p));
       if (dependency) return `dependencies changed in this run: ${dependency}`;
     }
     const worktree = taskWorktree(ctx, t);
     if (!worktree || !fs.existsSync(worktree)) return "the task's worktree is gone";
-    const here = new Set(ignoredEntries(integration));
-    const missing = ignoredEntries(worktree).filter(p => !here.has(p));
-    if (missing.length) return `ignored files only in the task's worktree: ${missing.slice(0, 3).join(', ')}`;
+    const checked = filesOnDisk(worktree);
+    if (digestOf(checked) !== v.files) return "the task's worktree changed after verify";
+    const here = filesOnDisk(integration);
+    const differing = [...checked].filter(([p, what]) => here.get(p) !== what).map(([p]) => p);
+    if (differing.length) return `files differ from the task's worktree: ${differing.slice(0, 3).join(', ')}`;
     return null;
   } catch (e) {
     return `could not compare with the verified commit: ${tail(e && e.message).slice(0, 200)}`;

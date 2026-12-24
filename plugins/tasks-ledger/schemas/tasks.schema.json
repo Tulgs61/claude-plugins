@@ -48,6 +48,10 @@
       "type": "string",
       "description": "Command that installs dependencies in a fresh worktree and changes no tracked file."
     },
+    "startCommit": {
+      "type": "string",
+      "description": "Commit the run started from; set once by the helper. Dependency changes of the run are counted from it."
+    },
     "stopReason": { "type": ["string", "null"] },
     "suite": {
       "type": "string",
@@ -104,12 +108,13 @@
           "title": { "type": "string" },
           "verifyPassed": {
             "type": "object",
-            "description": "The commit the helper's own verify passed on and the command it ran; set only by the helper. The merge skips its combined check when it would repeat exactly that.",
-            "required": ["command", "commit"],
+            "description": "The commit the helper's own verify passed on, the command it ran and a digest of the files on disk; set only by the helper. The merge skips its combined check when it would repeat exactly that.",
+            "required": ["command", "commit", "files"],
             "additionalProperties": false,
             "properties": {
               "command": { "type": "string" },
-              "commit": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" }
+              "commit": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
+              "files": { "type": "string" }
             }
           },
           "worktree": { "type": ["string", "null"] }

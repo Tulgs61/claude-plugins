@@ -151,13 +151,18 @@ dependent tasks. After a passing `verify` the helper records the commit and the 
 - the record is for the tip of the task branch and for the verify command the merge would run;
 - `suite` is absent or the same command;
 - the merged tree is the tree of that commit, and `setup` changed no tracked file;
-- with a `setup`, no dependency file (manifests and lock files of npm, yarn, pnpm, bun, pip, Poetry, uv, Pipenv,
-  Cargo, Go, Bundler and Composer) changed since the run's start;
-- the task's worktree still exists, and the integration worktree has every ignored file and folder it has.
+- with a `setup`, no dependency file changed since the run's start (the ledger's `startCommit`): the usual
+  manifests, lock files, settings and patches of npm, yarn, pnpm, bun, pip, Poetry, uv, Pipenv, Cargo, Go, Bundler
+  and Composer, as listed in `DEPENDENCY_FILE_RE` in `scripts/tasks-git.js`;
+- the task's worktree is still as `verify` left it, and everything in it is in the integration worktree too: the
+  same folders, and files with the same bytes and executable bit, compared on disk because `git status` does not
+  show every difference (empty folders, line endings, filters). An ignored entry counts by its name and by
+  whether it is a folder; a folder that is ignored as a whole is one entry.
 
 In any doubt the full check runs. `verify` records nothing when its check left files behind, when a file is
 hidden from `git status` (`skip-worktree`, `assume-unchanged`) or when the repository has submodules. `setup`
-always runs. The task's evidence says that the check was skipped, or why it was not, and the `merge` answer
+always runs. The first merge of a run often runs in full, because the check's own ignored output (a cache, a
+coverage folder) is not in the integration worktree yet. The task's evidence says that the check was skipped, or why it was not, and the `merge` answer
 carries `checkSkipped`. [Limitations](#limitations) names what a skipped check can miss.
 
 ### Removing worktrees after a merge
@@ -340,10 +345,11 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
   together. The workflow verifies one task at a time unless the ledger sets `verifyParallel`, so a run
   with many ready tasks can wait on verification; a merge's check and the implementers' own checks can
   still run alongside it.
-- A skipped merge check compares committed files and the names of ignored ones, not their contents (see
-  [Skipped merge checks](#skipped-merge-checks)). It can miss a package installed by hand and never declared,
-  packages that were outdated before the run, stale build output, a changed dependency file of an ecosystem
-  not listed there, and a check that inspects git state instead of files. Such a problem shows up at the
+- A merge skips its check without comparing the content of ignored files and folders (see
+  [Skipped merge checks](#skipped-merge-checks)). It can miss an ignored file whose content differs or that lies
+  in a folder ignored as a whole, a package installed by hand and never declared, packages that were outdated
+  before the run, stale build output, a changed dependency file that is not on the helper's list, and a check
+  that inspects git state or its own path instead of files. Such a problem shows up at the
   next full check, in a dependent task's `verify` or in CI. The record is a plain ledger field: whoever edits the
   ledger by hand can fake it, like a task's status.
 
