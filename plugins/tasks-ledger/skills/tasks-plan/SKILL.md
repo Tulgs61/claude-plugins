@@ -59,6 +59,7 @@ the repository except the ledger file.
   ledger: do not write it; tell the caller to use `/tasks-run add` instead. Otherwise you may add tasks
   and rework tasks whose `status` is `todo` or `blocked`. Every other task (`in_progress`, `done`,
   `verified`, `merged`) stays exactly as it is, including its branch, worktree, evidence and PR.
+  A task's `verifyPassed` is the helper's record of its own check: never write or change it.
   New ids continue after the highest existing one.
 - **Tasks that need acceptance** (a refresh only): a task with `needsAcceptance` true came in as a
   title-only inbox line. When your refresh gives it a non-empty `acceptance`, remove its
@@ -79,10 +80,14 @@ Each task gets:
 - `id`: `T1`, `T2`, ... (pattern `^T[0-9]+$`);
 - `title`: a few words;
 - `acceptance`: an end state somebody else can observe and check, not an activity;
-- `proof`: one command that runs in a worktree of this repository and whose output shows the
-  acceptance holds;
+- `proof`: one targeted command that runs in a worktree of this repository and whose output shows the
+  acceptance holds, such as the test file or test name of this task. The implementer runs
+  `.claude/verify.cmd` as well, so name that command or the whole test suite here only when nothing narrower shows
+  the acceptance (a rename across the repository);
 - `budget`: a stop clause such as "stop after 40 turns and report what blocks";
-- `files`: the globs of the files this task owns and may change;
+- `files`: the globs of the files this task owns and may change, as narrow as the task allows
+  (`src/api/user.ts`, `src/api/user/**`), never `src/**` as a precaution: every overlap makes a chain
+  longer. Name its test files too, since an implementer that needs a file outside its globs stops;
 - `dependsOn`: the ids it must wait for (possibly empty);
 - `constraints`: what must not change, when there is anything to say;
 - `model`, `reviewModel` (optional): `haiku`, `sonnet` or `opus` for this task's implementer and
@@ -110,6 +115,10 @@ Partitioning rules:
   So `src/api/**` and `src/API/user.ts` overlap, `src/api/**` and `src/web/**` do not, and
   `src/*.ts` overlaps both. By rule 2, `a/../b`, `a/..` and `x..y` each overlap every other
   pattern, however unrelated it looks.
+- Shared documentation (README, CHANGELOG, a docs index, version files) goes into one closing task whose
+  `dependsOn` names every task it documents, since a file that several tasks own chains them all. The
+  other tasks neither list these files nor ask for them in their acceptance. Exception: when
+  `.claude/verify.cmd` fails without the documentation change, it stays in the task that causes it.
 - Apart from overlaps, add a `dependsOn` edge only for a real dependency: one task needs code,
   an interface or data that another task produces. Independent work stays unlinked so it can run
   in parallel.
@@ -124,12 +133,16 @@ Partitioning rules:
 - `setup` (optional): a command that only installs dependencies in a fresh worktree, such as
   `npm ci`. It must leave every tracked file as committed: no code generation into tracked paths, no
   lockfile rewrites, no formatters.
-- `suite` (optional): a broader check for the integration branch. Include it only when running it
+- `suite` (optional): a broader check for the integration branch, for tests that `.claude/verify.cmd`
+  does not run. Read that command and the script it calls first: when it already runs the same tests,
+  leave it out, because every merge would run them twice. Include it only when running it
   locally is safe: no real databases, external services, deployments or paid APIs.
 - `checkTimeoutMin` (optional): only when the checks are known to need longer than usual.
 - `maxParallel` (optional): how many tasks run at once, an integer from 1 to 16; the engine runs 3
-  when it is absent. Set it only when the user asks, or lower it when each worktree is heavy (large
-  installs, slow builds); otherwise leave it out.
+  when it is absent. A number the user names wins, and on a refresh an existing value stays. Otherwise,
+  when the widest round has more than 3 tasks, set it to that number, at most 8; with 3 or fewer leave
+  it out. That needs a check that can run several times at once on one machine: when it uses a fixed port
+  or a shared local database, or each worktree is heavy (large installs, slow builds), stay at 3 or lower.
 - `verifyParallel` (optional): how many of the workflow's own verify runs of `.claude/verify.cmd` run
   at once, an integer from 1 to 16; the engine runs 1 when it is absent. Set it only when the user
   asks.
@@ -150,7 +163,12 @@ Then reply briefly:
 - the ledger path;
 - the tasks as rounds: tasks with no open prerequisites first, then those that wait for them, and
   so on; a task without an acceptance is in no round;
-- how many tasks run at once: the smaller of `maxParallel` (3 when absent) and the widest round;
+- how many tasks run at once: the smaller of `maxParallel` (3 when absent) and the widest round. When
+  that is more than one and the ledger has no `verifyParallel`, add that the workflow verifies one at a time, so
+  tasks that finish together wait for each other, and suggest a value (2, or 3 from 6 tasks at once) if
+  the machine can take that many checks at once;
+- the closing documentation task, if there is one: it waits for all the tasks it documents, so when one of
+  them blocks, the documentation follows after `/tasks-run retry <Tn>`;
 - every task that still needs an acceptance (no non-empty `acceptance`), named as needing one and
   not ready, with the hint `/tasks-run retry <Tn>` once the user has one;
 - a warning, if `.claude/verify.cmd` is not committed, that a run cannot start until it is;

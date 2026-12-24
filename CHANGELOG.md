@@ -128,6 +128,26 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.11.0] - 2026-12-24
+
+#### Added
+
+- A merge skips `verify.cmd` and `suite` when they would only repeat the `verify` the helper itself ran in the
+  task's worktree: the same command on the same files. This is common in chains of dependent tasks (107 of 164
+  merges in past runs). `setup` still runs. The full check runs in any doubt: no record of the helper's own verify, a
+  branch that moved, another merged tree, a changed verify command, a `suite` that verify does not cover, a
+  dependency file changed in the run, or ignored files only the task's worktree has. The task's evidence says
+  that the check was skipped, or why not. The README lists what a skipped check can miss.
+- The ledger's tasks have `verifyPassed`, the helper's record of the commit and command its verify passed on.
+
+#### Changed
+
+- `tasks-plan` plans for shorter runs: no `suite` when `verify.cmd` already runs the same tests, targeted
+  proofs instead of the whole check, `files` as narrow as possible, and shared documentation in one closing task.
+- `tasks-plan` sets `maxParallel` to the plan's widest round, at most 8, when that is more than 3 and the check
+  can run several times at once. A number you name wins. It also points out `verifyParallel`, since verification
+  runs one at a time by default, and `/tasks-run` shows both before it asks for the go.
+
 ### [0.10.1] - 2026-12-24
 
 #### Fixed

@@ -137,6 +137,29 @@ A relay waits for a long check in slices of 9 minutes, up to 60 turns per attemp
 `checkTimeoutMin` values that let a merge's setup, verify and suite together run longer than that use
 up attempts.
 
+The planner keeps runs short: targeted proofs, narrow `files`, no `suite` that repeats `verify.cmd`, shared
+documentation in one closing task, and `maxParallel` set to the widest round (at most 8) when that is more
+than 3 and the check can run several times at once. A number you name wins.
+
+### Skipped merge checks
+
+A merge runs `setup`, `verify.cmd` and `suite` on the integration branch. `verify.cmd` and `suite` are skipped when
+they would only repeat the `verify` the helper itself ran in the task's worktree, which is common in chains of
+dependent tasks. After a passing `verify` the helper records the commit and the command in the task's
+`verifyPassed`; what an implementer reports never counts. The merge skips only when all of this holds:
+
+- the record is for the tip of the task branch and for the verify command the merge would run;
+- `suite` is absent or the same command;
+- the merged tree is the tree of that commit, and `setup` changed no tracked file;
+- with a `setup`, no dependency file (manifests and lock files of npm, yarn, pnpm, bun, pip, Poetry, uv, Pipenv,
+  Cargo, Go, Bundler and Composer) changed since the run's start;
+- the task's worktree still exists, and the integration worktree has every ignored file and folder it has.
+
+In any doubt the full check runs. `verify` records nothing when its check left files behind, when a file is
+hidden from `git status` (`skip-worktree`, `assume-unchanged`) or when the repository has submodules. `setup`
+always runs. The task's evidence says that the check was skipped, or why it was not, and the `merge` answer
+carries `checkSkipped`. [Limitations](#limitations) names what a skipped check can miss.
+
 ### Removing worktrees after a merge
 
 Set `"removeWorktreeAfterMerge": true` at the top level of the ledger (boolean, default `false`) to remove
@@ -317,6 +340,12 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
   together. The workflow verifies one task at a time unless the ledger sets `verifyParallel`, so a run
   with many ready tasks can wait on verification; a merge's check and the implementers' own checks can
   still run alongside it.
+- A skipped merge check compares committed files and the names of ignored ones, not their contents (see
+  [Skipped merge checks](#skipped-merge-checks)). It can miss a package installed by hand and never declared,
+  packages that were outdated before the run, stale build output, a changed dependency file of an ecosystem
+  not listed there, and a check that inspects git state instead of files. Such a problem shows up at the
+  next full check, in a dependent task's `verify` or in CI. The record is a plain ledger field: whoever edits the
+  ledger by hand can fake it, like a task's status.
 
 ## Security
 

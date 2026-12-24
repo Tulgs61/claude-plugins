@@ -44,6 +44,13 @@ const OPEN_CREATE_NEW = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.consta
 const TAIL_MAX = 2000;
 const JOINED_LINE_TRIES = 64;
 const PERMANENT_BRANCHES = ['main', 'master', 'develop', 'trunk'];
+const COMMIT_RE = /^[0-9a-f]{40,64}$/;
+// Manifests and lock files of the common package managers, in any folder of the repository.
+const DEPENDENCY_FILE_RE = new RegExp(`(?:^|/)(?:${[
+  'package\\.json', 'package-lock\\.json', 'npm-shrinkwrap\\.json', 'yarn\\.lock', 'pnpm-lock\\.yaml', 'pnpm-workspace\\.yaml', 'bun\\.lockb?',
+  'requirements[^/]*\\.txt', 'requirements/[^/]+\\.txt', 'pyproject\\.toml', 'poetry\\.lock', 'uv\\.lock', 'Pipfile(?:\\.lock)?',
+  'Cargo\\.(?:toml|lock)', 'go\\.(?:mod|sum|work)', 'Gemfile(?:\\.lock)?', 'composer\\.(?:json|lock)',
+].join('|')})$`, 'i');
 // How many tasks the engine runs at once: the ledger's `maxParallel`, else the default.
 const DEFAULT_PARALLEL = 3;
 const MAX_PARALLEL = 16;
@@ -1369,6 +1376,36 @@ function refuseVerifyCmdChange(ctx, t) {
   }
 }
 
+// Whether a check that just ran in `worktree` saw exactly the files of `commit`: HEAD is still there,
+// nothing is changed or untracked, no file is hidden from git status (skip-worktree, assume-unchanged)
+// and there is no submodule, whose files a commit does not hold. Any failing git command means no.
+function checkedCommitOnly(worktree, commit) {
+  try {
+    return gitOk(worktree, 'rev-parse', 'HEAD') === commit
+      && gitOk(worktree, 'status', '--porcelain', '--untracked-files=all') === ''
+      && gitOk(worktree, 'ls-files', '-v', '-s', '-z').split('\0').every(l => l === '' || (l.startsWith('H ') && !l.startsWith('H 160000 ')));
+  } catch {
+    return false;
+  }
+}
+
+// Writes the task's `verifyPassed` (the commit the check passed on and the command it ran), or removes
+// it for `record` null. Best effort: the answer of a check never depends on this write. Without a
+// record the merge runs the full check, and an outdated one counts only for the branch's tip, which the
+// engine merges only after a verify that passed on it.
+function recordVerify(ctx, id, record) {
+  if (record === null && findTask(ctx, id).verifyPassed === undefined) return;
+  try {
+    updateLedger(ctx, () => {
+      const t = findTask(ctx, id);
+      if (record === null) delete t.verifyPassed;
+      else t.verifyPassed = record;
+    });
+  } catch {
+    // See above.
+  }
+}
+
 function opVerify(ctx, [id]) {
   const t = findTask(ctx, id);
   const worktree = taskWorktree(ctx, t);
@@ -1381,12 +1418,14 @@ function opVerify(ctx, [id]) {
   const commits = Number(gitOk(worktree, 'rev-list', '--count', `${baseRef}..HEAD`));
   if (!(commits > 0)) fail(`${id}: no commits on ${branch} beyond ${baseRef}`);
 
+  const commit = gitOk(worktree, 'rev-parse', 'HEAD');
   const st = git(worktree, 'status', '--porcelain', '--untracked-files=all');
   if (st.status !== 0) fail(`git status failed in ${worktree}: ${st.stderr.trim()}`);
   const dirty = st.stdout.split('\n').filter(Boolean);
   if (dirty.length) fail(`${id}: uncommitted changes in ${worktree}`, { dirty });
 
   const c = shellCheck(ctx.L, command, worktree);
+  recordVerify(ctx, id, c.ok && checkedCommitOnly(worktree, commit) ? { commit, command } : null);
   if (!c.ok) fail(`${id}: verify.cmd exited ${c.code}`, { tail: c.tail });
 
   return { id, commits, verify: 'passed', tail: c.tail };
@@ -1473,6 +1512,47 @@ function opMerge(ctx, [id]) {
   return withMergeLock(integration, () => mergeUnderLock(ctx, id, intBranch, integration));
 }
 
+// The ignored files and folders of a worktree, a folder that is ignored as a whole as one entry
+// without its trailing slash (node_modules may be a folder in one worktree and a link in another).
+const ignoredEntries = worktree =>
+  gitOk(worktree, 'ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z').split('\0').filter(Boolean).map(p => p.replace(/\/$/, ''));
+
+// Why the merge in progress in `integration` still needs its verify command and suite, or null when
+// they would only repeat the helper's own verify of the task: the same command on the same files. An
+// equal tree covers committed files only, so whatever else can make the two worktrees differ counts as
+// well: ignored files, and packages installed before a dependency changed in this run (only `setup`,
+// which runs in the integration worktree, follows such a change). Runs after `setup`; every doubt, a
+// failing git command included, is a reason.
+function whyCheckAgain(ctx, t, branch, integration, checkCommand) {
+  const { L } = ctx;
+  const v = t.verifyPassed;
+  if (!v || typeof v !== 'object' || typeof v.commit !== 'string' || !COMMIT_RE.test(v.commit) || typeof v.command !== 'string') {
+    return 'no verified commit on record';
+  }
+  try {
+    if (gitOk(ctx.root, 'rev-parse', `refs/heads/${branch}`) !== v.commit) return 'the branch moved after verify';
+    if (v.command !== checkCommand) return 'the verify command changed';
+    if (L.suite && String(L.suite).trim() !== checkCommand) return 'the suite is not part of verify';
+    const merged = gitOk(integration, 'write-tree');
+    if (merged !== gitOk(ctx.root, 'rev-parse', `${v.commit}^{tree}`)) return "the merged tree differs from the task's";
+    if (gitOk(integration, 'diff', '--name-only')) return 'setup changed tracked files';
+    if (L.setup) {
+      const start = gitOk(ctx.root, 'merge-base', resolveStartRef(ctx), v.commit);
+      const changed = gitOk(ctx.root, 'diff', '--name-only', '--no-renames', '-z', start, merged).split('\0');
+      const dependency = changed.find(p => DEPENDENCY_FILE_RE.test(p));
+      if (dependency) return `dependencies changed in this run: ${dependency}`;
+    }
+    const worktree = taskWorktree(ctx, t);
+    if (!worktree || !fs.existsSync(worktree)) return "the task's worktree is gone";
+    const here = new Set(ignoredEntries(integration));
+    const missing = ignoredEntries(worktree).filter(p => !here.has(p));
+    if (missing.length) return `ignored files only in the task's worktree: ${missing.slice(0, 3).join(', ')}`;
+    return null;
+  } catch (e) {
+    return `could not compare with the verified commit: ${tail(e && e.message).slice(0, 200)}`;
+  }
+}
+
 function mergeUnderLock(ctx, id, intBranch, integration) {
   const { L } = ctx;
   const t = findTask(ctx, id);
@@ -1514,6 +1594,7 @@ function mergeUnderLock(ctx, id, intBranch, integration) {
 
   // After any failed merge the integration worktree is reset to its HEAD.
   const checks = [];
+  let checkSkipped = false;
   try {
     const m = run('git', ['merge', '--no-ff', '--no-commit', '-q', branch], integration, { env: { ...process.env, LC_ALL: 'C' } });
     if (m.status !== 0) {
@@ -1524,11 +1605,20 @@ function mergeUnderLock(ctx, id, intBranch, integration) {
       fail(`${id} conflicts with already-merged tasks`, { conflicts, tail: tail(output) });
     }
 
-    for (const [name, command] of [['setup', L.setup], ['verify', checkCommand], ['suite', L.suite]]) {
-      if (!command) continue;
+    const check = (command, passed) => {
+      if (!command) return;
       const c = shellCheck(L, command, integration);
       if (!c.ok) fail(`${id}: combined check failed after merging (${command}, exit ${c.code}); merge aborted`, { tail: c.tail });
-      checks.push(`${name} passed`);
+      checks.push(passed);
+    };
+    check(L.setup, 'setup passed');
+    const why = whyCheckAgain(ctx, t, branch, integration, checkCommand);
+    checkSkipped = why === null;
+    if (checkSkipped) {
+      checks.push(`verify skipped (merged tree is that of ${gitOk(ctx.root, 'rev-parse', '--short', t.verifyPassed.commit)}, which verify passed on)`);
+    } else {
+      check(checkCommand, `verify passed (not skipped: ${why})`);
+      check(L.suite, 'suite passed');
     }
 
     const title = typeof t.title === 'string' ? t.title : '';
@@ -1542,8 +1632,8 @@ function mergeUnderLock(ctx, id, intBranch, integration) {
   if (gitOk(integration, 'status', '--porcelain', '--untracked-files=no')) git(integration, 'reset', '-q', '--hard', 'HEAD');
 
   const sha = gitOk(integration, 'rev-parse', '--short', 'HEAD');
-  markMerged(ctx, id, `merged into ${intBranch} @ ${sha}; checks: ${checks.join(', ') || 'none'}`);
-  return { id, sha, ...removeMergedWorktree(ctx, id, branch) };
+  markMerged(ctx, id, `merged into ${intBranch} @ ${sha}; checks: ${checks.join(', ')}`);
+  return { id, sha, ...(checkSkipped ? { checkSkipped } : {}), ...removeMergedWorktree(ctx, id, branch) };
 }
 
 // With the ledger's `removeWorktreeAfterMerge`, a merged task's worktree goes (its build output can be

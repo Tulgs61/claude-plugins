@@ -102,6 +102,16 @@
             "enum": ["blocked", "done", "in_progress", "merged", "todo", "verified"]
           },
           "title": { "type": "string" },
+          "verifyPassed": {
+            "type": "object",
+            "description": "The commit the helper's own verify passed on and the command it ran; set only by the helper. The merge skips its combined check when it would repeat exactly that.",
+            "required": ["command", "commit"],
+            "additionalProperties": false,
+            "properties": {
+              "command": { "type": "string" },
+              "commit": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" }
+            }
+          },
           "worktree": { "type": ["string", "null"] }
         }
       }

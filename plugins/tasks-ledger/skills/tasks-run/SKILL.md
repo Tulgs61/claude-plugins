@@ -62,7 +62,9 @@ The first word of the input decides:
 2. **Plan.** Run the `tasks-plan` skill with the task list, and say whether PRs were asked for. It
    writes the ledger and returns its path and rounds.
 3. **Approve.** Show the rounds (which tasks run together, which wait for which), the base branch,
-   whether PRs will be opened, and the agent types if the user asked for their own. Ask once for the
+   whether PRs will be opened, and the agent types if the user asked for their own. Show how many tasks
+   run at once (`maxParallel`) and how many of the workflow's verify runs (`verifyParallel`), and say that
+   each implementer also runs the full check itself, which neither number limits. Ask once for the
    go. Changes the user wants go back through `tasks-plan` before you ask again.
 4. **Agent types.** If the user asked for their own agents, record them in the ledger as under
    "Agent types" before the start.
@@ -78,7 +80,9 @@ Joins a live run without touching its ledger.
    cannot state an observable acceptance from the input, ask the user for one; never write the line
    without it. Add `files`,
    `dependsOn`, `proof`, `budget` and `constraints` when you can work them out the way `tasks-plan`
-   would (an implementer only starts when proof and budget are present). Leave out `id`; the
+   would (an implementer only starts when proof and budget are present): a targeted proof and narrow
+   `files`. When it must change a file that an unfinished task owns, such as the closing documentation
+   task's, name that task in `dependsOn`. Leave out `id`; the
    helper assigns one.
 2. Write that object, on a single line followed by one newline, to a new scratch file with the
    Write tool (for example `<root>/.claude/runs/.add-<random>.jsonl`). The JSON never goes into a
