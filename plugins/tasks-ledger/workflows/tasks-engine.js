@@ -871,7 +871,7 @@ async function merge(t) {
     merged = await serialised(() => runOpsWaiting(command, out));
   }
   if (!merged.ok) return block(t, `merge failed: ${merged.error || 'unknown error'}`);
-  finishTask(t, 'merged', `merged @ ${merged.sha || '?'}`);
+  finishTask(t, 'merged', `merged @ ${merged.sha || '?'}${merged.checkSkipped === true ? ', combined check skipped' : ''}`);
 }
 
 // Answers { ok: true, tail }, { ok: false, error, output } for work that failed, or { lost } when no
