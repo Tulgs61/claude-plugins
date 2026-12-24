@@ -133,7 +133,7 @@ version `<version>` is tagged `<name>--v<version>`.
 - A check that ends but leaves a process in the background counts by its exit status after 2 seconds, and
   the leftover process is ended. Before, the stop hung for 3 minutes and counted as failed.
 - The gate finds the check when the working directory is a symbolic link into the repository, and when
-  an edited path is spelled in another letter case on a case-insensitive file system.
+  an edited path is spelled in another letter case on a case-insensitive file system (not on Windows).
 - `verify-consent.js revoke` on a submodule removes the approvals of every check directory in it.
 - A dispatch blocked for a missing `PROOF` or `BUDGET` says which form the label needs.
 

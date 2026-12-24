@@ -121,7 +121,7 @@ test('a working directory that is a symlink into a subdirectory finds the check 
   assert.match(r.stderr, /exit 7/);
 });
 
-test('an edit whose path has another letter case marks the same project on a case-insensitive file system', t => {
+test('an edit whose path has another letter case marks the same project on a case-insensitive file system', POSIX, t => {
   const repo = makeRepo('CaseRepo', 'exit 7\n');
   if (!existsSync(join(root, 'caserepo'))) return t.skip('case-sensitive file system');
   edit('case', root, { tool_input: { file_path: join(root, 'caserepo', 'a') } });

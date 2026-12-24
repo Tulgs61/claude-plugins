@@ -224,12 +224,16 @@ function eventCwd(input) {
   return typeof input.cwd === 'string' && input.cwd ? path.resolve(input.cwd) : process.cwd();
 }
 
+// The native call comes first: it also gives the letter case on disk. Not on Windows, where it would also
+// turn short names and mapped drives into other paths than the approvals were recorded under.
+const REALPATHS = process.platform === 'win32' ? [fs.realpathSync] : [fs.realpathSync.native, fs.realpathSync];
+
 // The real path of `p`. When `p` does not exist yet, the real path of its nearest existing ancestor
-// with the rest appended. The native call comes first: it also gives the letter case on disk.
+// with the rest appended.
 function realPathOf(p) {
   const rest = [];
   for (;;) {
-    for (const resolve of [fs.realpathSync.native, fs.realpathSync]) {
+    for (const resolve of REALPATHS) {
       try {
         return path.join(resolve(p), ...rest);
       } catch {

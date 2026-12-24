@@ -190,9 +190,13 @@ function writeStore(file, entries) {
   }
 }
 
-// The native call comes first, as in verify-gate.js: it also gives the letter case on disk.
+// As in verify-gate.js, the native call comes first: it also gives the letter case on disk. Not on
+// Windows, where it would also turn short names and mapped drives into other paths than the approvals were
+// recorded under.
+const REALPATHS = process.platform === 'win32' ? [fs.realpathSync] : [fs.realpathSync.native, fs.realpathSync];
+
 function realPath(p) {
-  for (const resolve of [fs.realpathSync.native, fs.realpathSync]) {
+  for (const resolve of REALPATHS) {
     try {
       return resolve(p);
     } catch {
