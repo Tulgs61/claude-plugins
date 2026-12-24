@@ -325,3 +325,37 @@ test('a merge retry after no answer shares the detached output file of the first
   assert.equal(outs.length, 4);
   assert.equal(new Set(outs).size, 1, 'one output file for both merge attempts');
 });
+
+test('a limit at the PR step ends paused and records it, instead of failing the workflow', async () => {
+  const state = { down: false };
+  const records = [task('T1')];
+  const { result, opsLines } = await timed(records, {
+    extraArgs: { limitWaitMinutes: 15 },
+    answers: {
+      prepare: () => ({ ok: true, start: 'abc123', integration: '/tmp/int', prs: true, tasks: records.map(({ title, ...t }) => ({ ...t, needsAcceptance: false })) }),
+      prs: () => {
+        state.down = true;
+        return { ok: true, results: [] };
+      },
+    },
+    relay: (op, _n, line) => (op === 'prs' ? null : line),
+    opsGate: () => state.down && LIMIT_ERROR(),
+    probeAgent: () => (state.down ? null : { ok: true }),
+  });
+  assert.equal(result.paused, true);
+  assert.deepEqual(result.results.map(r => r.status), ['merged']);
+  assert.match(result.stopped, /^paused: agents unavailable at helper call prs.*; resume with \/tasks-run resume; finish failed/);
+  assert.equal(opsLines.filter(l => /^finish /.test(l)).length, 0, 'no agent was left to record it');
+});
+
+test('a paused run with a task set aside gives its reason once, with the resume hint', async () => {
+  const records = [task('T1'), { ...task('T2'), needsAcceptance: true }];
+  const { result, opsLines } = await timed(records, {
+    extraArgs: { limitWaitMinutes: 15 },
+    taskAgent: () => null,
+    probeAgent: options => (/implementer/.test(options.agentType) ? null : { ok: true }),
+  });
+  assert.equal(result.stopped.match(/paused: /g).length, 1, result.stopped);
+  assert.match(result.stopped, /^T2 needs acceptance; paused: .*resume with \/tasks-run resume$/);
+  assert.ok(opsLines.some(l => l.startsWith('finish ') && l.includes(' paused ') && l.includes(result.stopped)), 'the ledger holds the same reason');
+});

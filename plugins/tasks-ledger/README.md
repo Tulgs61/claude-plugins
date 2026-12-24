@@ -36,7 +36,8 @@ the `.claude/verify.cmd` opt-in) are in [`rules/conventions.md`](rules/conventio
   available as `/tasks-ledger:tasks-engine`. The `tasks-run` skill starts it with the absolute plugin path; if
   your session may not read files outside the project, allow the plugin directory (`/add-dir` or a Read
   allow rule) or let Claude run the workflow by name.
-- A committed `.claude/verify.cmd` in the target repo (the workflow refuses to start without it), and
+- A committed `.claude/verify.cmd` in the target repo, also on `origin/<base>` when there is one, since tasks
+  start from there (the workflow refuses to start without it), and
   `.claude/runs/` plus `.claude/worktrees/` in its `.gitignore`.
 
 ## Skills and commands
@@ -79,7 +80,7 @@ and that is registered at the same path or holds the same branch (a worktree fol
 deleted). It never runs `git worktree prune`, so other worktrees whose folders cannot be seen right now,
 such as one on an unmounted volume, keep their registration; a locked registration is never removed.
 
-`verify` and `merge` run detached through `scripts/ops-detach.js`. Its `start` claims the run by
+`prepare`, `verify` and `merge` run detached through `scripts/ops-detach.js`. Its `start` claims the run by
 creating the heartbeat file `<out>.beat` exclusively, so two starts at the same moment run the command
 once. A heartbeat not touched for a minute (its runner is gone) is replaced; a fresh one is never removed.
 
@@ -90,15 +91,16 @@ its one JSON line back. That copy is checked. Every line the helper prints ends 
 the length of the JSON text of the rest of the answer and its FNV-1a 32-bit hash. The workflow
 recomputes both on the copy it receives. A copy that was shortened, changed, reordered or that lacks
 the check counts as a failed attempt, and the command is run again, up to 3 times. After that the
-call fails with `helper answer was altered in transit`. A changed answer is never used, even an
+call fails with `helper answer was altered in transit`. A failed `verify` call is made once more and then
+blocks the task; it never sends an implementer to fix work that nothing is known against. A changed answer is never used, even an
 `ok: false` one. Whitespace around the JSON values does not count as a change.
 
 Ops agents only run a command and copy its line. They run as the plugin's `tasks-ledger:relay` agent,
 which has only the Bash tool and so starts with a fraction of the context of a general agent (about 9k
 tokens against 40k in a probe), on `haiku` at low effort. The third and last attempt of a call runs on
 `sonnet`. When a session does not know the relay agent (an older install of the plugin), the run falls
-back to the plain workflow subagent once and for all and logs it. `verify` and `merge` run the repository's check,
-which can take longer than the Bash tool's 10-minute limit. They run detached through
+back to the plain workflow subagent once and for all and logs it. `prepare` runs the ledger's `setup`, `verify`
+and `merge` the repository's check, which can take longer than the Bash tool's 10-minute limit. They run detached through
 `scripts/ops-detach.js`, and the ops agent waits for them in slices of at most 9 minutes.
 
 The helper also keeps answers short, since long answers are the ones relays tend to abridge. `prepare`,
@@ -166,6 +168,8 @@ removes nothing until you agree.
   branch, or when every task branch left is confirmed and each of its non-merge commits is in the base,
   in a confirmed task, or in the merged head of a task's PR (so it also goes once squash-merged PRs
   were cleaned up over several passes).
+- A branch an unfinished task still starts from is kept as `needed by <Tn>`, so that task can be resumed
+  or retried after a part of the run has landed.
 - A worktree with any change, tracked or untracked, is kept as `dirty`. A worktree outside
   `.claude/worktrees/` is kept as `outside`, and so is its branch. Worktrees are removed without
   `--force`; ignored files in a removed worktree (such as a local `.env`) go with it.
@@ -262,7 +266,7 @@ links; other files, links and the stopping session's own state stay.
 |---|---|---|
 | `PreToolUse` on `Agent` | [`dispatch-guard.js`](hooks/dispatch-guard.js) | Blocks (exit 2) an Agent call to `implementer` or `task-implementer` (any plugin prefix) whose prompt has no `PROOF` or no `BUDGET` section, and points at the dispatch skill. Other agents pass. |
 | `PostToolUse` on `Edit\|Write\|MultiEdit\|NotebookEdit` | [`verify-gate.js`](hooks/verify-gate.js) | Marks the edited file's project (its repository or worktree root) dirty for this session. |
-| `Stop`, `SubagentStop` | [`verify-gate.js`](hooks/verify-gate.js) | If the stopping session's or subagent's project is dirty, looks for `.claude/verify.cmd`: inside a repository from the working directory upward to the nearest directory that contains `.git` (the repository or worktree root) inclusive, nearest file wins; outside any repository only `<cwd>/.claude/verify.cmd`. On POSIX a `verify.cmd` not owned by the current user or group/world-writable is skipped, with a one-time warning. An unapproved command is skipped and the approve command is shown once per check directory in each session (see [verify consent](../../README.md#the-claudeverifycmd-opt-in)). Runs an approved one with bash (see [Requirements](#requirements)) in the directory where it was found, in its own process group, with a 3-minute timeout after which the whole group is ended (on Windows only the direct child). On failure it blocks that stop (exit 2) and hands Claude the output tail. It blocks once per stop chain: a stop that follows a block (`stop_hook_active`) is allowed without re-running the check. After 3 failed runs without a new edit it stops blocking and only warns. Does nothing without the file. It follows the hook input's `cwd` and ignores `CLAUDE_PROJECT_DIR`. |
+| `Stop`, `SubagentStop` | [`verify-gate.js`](hooks/verify-gate.js) | If the stopping session's or subagent's project is dirty, looks for `.claude/verify.cmd`: inside a repository from the working directory upward to the nearest directory that contains `.git` (the repository or worktree root) inclusive, nearest file wins; outside any repository only `<cwd>/.claude/verify.cmd`. On POSIX a `verify.cmd` not owned by the current user or group/world-writable is skipped, with a one-time warning. An unapproved command is skipped and the approve command is shown once per check directory in each session (see [verify consent](../../README.md#the-claudeverifycmd-opt-in)). Runs an approved one with bash (see [Requirements](#requirements)) in the directory where it was found, in its own process group, with a 3-minute timeout after which the whole group is ended (on Windows only the direct child); a process the check leaves in the background with its output open is ended 2 seconds after the check. On failure it blocks that stop (exit 2) and hands Claude the output tail. It blocks once per stop chain: a stop that follows a block (`stop_hook_active`) is allowed without re-running the check. After 3 failed runs without a new edit it stops blocking and only warns. Does nothing without the file. It follows the hook input's `cwd` and ignores `CLAUDE_PROJECT_DIR`. |
 
 ## Layout
 
@@ -273,7 +277,7 @@ agents/                      task-implementer, reviewer, relay
 hooks/                       hooks.json, dispatch-guard.js, verify-gate.js
 workflows/tasks-engine.js    the workflow /tasks-run runs
 scripts/tasks-git.js         every ledger and git side effect of the workflow (one JSON line per call)
-scripts/ops-detach.js        runs verify and merge detached, waits for them in 9-minute slices
+scripts/ops-detach.js        runs prepare, verify and merge detached, waits for them in 9-minute slices
 scripts/verify-consent.js    approve, list and revoke verify.cmd approvals
 schemas/tasks.schema.json    ledger schema
 rules/conventions.md         conventions the skills, agents and hooks follow
@@ -293,7 +297,7 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
 
 - The ledger, `.claude/runs/YYYY-MM-DD-<topic>.json`, and next to it the run lock (`.lock`, with its
   `.lock.guard`), the inbox of `/tasks-run add` (`.inbox.jsonl`), a copy of each inbox once it is read
-  (`.inbox.jsonl.ingested-<ms>`; these are not removed) and the output of detached `verify` and `merge`
+  (`.inbox.jsonl.ingested-<ms>`; these are not removed) and the output of detached `prepare`, `verify` and `merge`
   runs (`.ops-*`).
 - One worktree per task under `.claude/worktrees/<topic>-*`, the local branches `task/<topic>/<Tn>`,
   `task/<topic>/<Tn>-base` and `task/<topic>/integration`, and the commits and merges on them.

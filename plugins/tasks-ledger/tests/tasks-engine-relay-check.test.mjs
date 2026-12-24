@@ -177,7 +177,7 @@ test('the ops prompt asks for a verbatim copy and names the check', async () => 
   );
   assert.match(prompt, /copied verbatim/);
   assert.match(prompt, /however long it is/);
-  assert.match(prompt, /Do not summarise, shorten, abridge or truncate it/);
-  assert.match(prompt, /do not drop, rename or add any field/);
+  assert.match(prompt, /Do not summarise,\s+shorten, abridge or truncate it/);
+  assert.match(prompt, /do not drop,\s+rename or add any field/);
   assert.match(prompt, /`len` and\s+`sum`/);
 });

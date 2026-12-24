@@ -107,6 +107,36 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## tasks-ledger
 
+### [0.10.1] - 2026-12-24
+
+#### Fixed
+
+- A usage limit while the PRs are opened ends the run as paused. Before, the workflow failed, the ledger
+  stayed `running` and its lock stayed behind.
+- The ledger's `setup` may take longer than 10 minutes: `prepare` now runs detached, like `verify` and
+  `merge`. Before, the Bash tool cut it off three times and the run never started. A `prepare` whose run
+  ended meanwhile changes nothing, and a second one of the same run is refused while the first works.
+- `prepare` refuses a `.claude/verify.cmd` that is committed locally but missing on the ref the tasks
+  start from (`origin/<base>`), and says to push it. Before, each task cost two implementer attempts and
+  then blocked.
+- A `verify` whose answer is lost on the way is asked for once more and then blocks the task; it no longer
+  counts as failed work and starts an implementer.
+- A merge that landed but whose answer was lost stays `merged`, and the tasks that depend on it start.
+- `/tasks-run cleanup` keeps a branch that an unfinished task still starts from (`needed by <Tn>`).
+- Warnings of the helper, such as a failed `git fetch` or overlapping `files`, reach the log and the
+  result's new `warnings` field. They were dropped before.
+- A paused run gives its reason once, with the resume hint intact, and the report names tasks that had
+  blocked before the pause.
+- Only the first implementer is told about uncommitted work an interrupted attempt left behind.
+- The verify gate keeps an edit another agent makes while the check runs, so the next stop checks it. It
+  was forgotten before, and a broken tree could pass.
+- A check that ends but leaves a process in the background counts by its exit status after 2 seconds, and
+  the leftover process is ended. Before, the stop hung for 3 minutes and counted as failed.
+- The gate finds the check when the working directory is a symbolic link into the repository, and when
+  an edited path is spelled in another letter case on a case-insensitive file system (not on Windows).
+- `verify-consent.js revoke` on a submodule removes the approvals of every check directory in it.
+- A dispatch blocked for a missing `PROOF` or `BUDGET` says which form the label needs.
+
 ### [0.10.0] - 2026-12-20
 
 #### Added

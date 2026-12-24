@@ -166,3 +166,10 @@ test('amendment 32: a forged commondir is ignored', { skip: !POSIX }, () => {
     assertRequested(stop(env, session, dir), dir);
   }
 });
+
+test('a path typed in another letter case names the same repository on a case-insensitive file system', { skip: !POSIX && 'not on Windows' }, t => {
+  const repo = join(root, 'CaseRepo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  if (!existsSync(join(root, 'caserepo'))) return t.skip('case-sensitive file system');
+  assert.equal(identityOf(join(root, 'caserepo')), identityOf(repo));
+});

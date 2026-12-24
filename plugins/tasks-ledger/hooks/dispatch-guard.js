@@ -40,7 +40,8 @@ function main() {
   process.stderr.write(
     `Blocked dispatch to ${type}: the prompt has ${what}. ` +
     'An implementer prompt needs a PROOF section (the command that proves the work) and a BUDGET ' +
-    'section (when to stop and report). Use the tasks-ledger dispatch skill ' +
+    'section (when to stop and report), each opened by a line that starts with the label and a colon: ' +
+    '`PROOF:` and `BUDGET:`. Use the tasks-ledger dispatch skill ' +
     '(/tasks-ledger:dispatch) to render the full contract.\n',
   );
   return 2;

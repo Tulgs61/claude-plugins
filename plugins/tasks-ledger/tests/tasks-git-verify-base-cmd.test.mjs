@@ -60,13 +60,13 @@ for (const spelling of ['.claude/VERIFY.cmd', '.Claude/verify.CMD']) {
 
 test('verify and merge fail with "verify.cmd is not tracked" when the base has no verify.cmd', t => {
   const sb = sandbox(t, { tasks: [task('T1')] });
-  // origin/main (the start ref) loses verify.cmd; the main checkout keeps it tracked.
+  const prep = sb.ok('prepare', 'run-one');
+  // During the run origin/main (the start ref) loses verify.cmd; the main checkout keeps it tracked.
   sb.git(sb.repo, 'rm', '-q', '.claude/verify.cmd');
   sb.git(sb.repo, 'commit', '-q', '-m', 'drop verify.cmd');
   sb.git(sb.repo, 'push', '-q', 'origin', 'main');
   sb.git(sb.repo, 'reset', '-q', '--hard', 'HEAD~1');
 
-  const prep = sb.ok('prepare', 'run-one');
   assert.equal(prep.start, 'origin/main');
   const intHead = sb.sha(prep.integration, 'HEAD');
   const w = sb.ok('worktree', 'T1');
