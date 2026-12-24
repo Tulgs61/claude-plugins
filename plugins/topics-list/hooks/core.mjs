@@ -10,7 +10,7 @@ export const MAX_DEPTH = 3;
 export const MAX_LINKS = 100;
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 /** A fence at any depth, and what follows it: only one with nothing after it closes a block. */
-const FENCE = /^ *(`{3,}(?!.*`)|~{3,})([^]*)/;
+const FENCE = /^ *(`{3,}(?![^`]*`)|~{3,})([^]*)/;
 /** Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read. */
 const MAX_SCAN = 500;
 
@@ -40,6 +40,20 @@ function split(lines, from) {
 }
 
 /**
+ * For every line the next one that is an entry or a fence, or the number of lines: text in between costs a
+ * look ahead nothing. @param {string[]} raws
+ */
+function nextMarks(raws) {
+  const next = new Array(raws.length);
+  let mark = raws.length;
+  for (let i = raws.length - 1; i >= 0; i--) {
+    next[i] = mark;
+    if (ITEM.test(raws[i]) || FENCE.test(raws[i])) mark = i;
+  }
+  return next;
+}
+
+/**
  * The code block that a fence indented by 4 or more spaces opens at `from`: its closing line as `end`, or -1
  * when the fence is read as text. Its closing fence is indented by at most `limit` spaces. Such a block hides
  * no line that may not be its own, so one that is never closed is text, as is one that holds an entry less
@@ -48,9 +62,9 @@ function split(lines, from) {
  * even number of fences after it, up to the next entry or fence that is less indented (or a fence indented by
  * up to 3 spaces). If not, one fence is missing and any of them may be the odd one: those with its indentation
  * are text up to line `plain`. Only MAX_SCAN entries and fences are looked at; if that is not enough to tell, it is text.
- * @param {string[]} raws @param {number} from @param {number} limit
+ * @param {string[]} raws @param {number[]} next see nextMarks @param {number} from @param {number} limit
  */
-function deepBlock(raws, from, limit) {
+function deepBlock(raws, next, from, limit) {
   const indent = indentOf(raws[from]);
   const fence = FENCE.exec(raws[from])[1];
   let end = -1;
@@ -59,18 +73,16 @@ function deepBlock(raws, from, limit) {
   let inner = false; // other fences in the block
   let after = 0; // fences after it
   let seen = 0; // entries and fences looked at
-  let j = from + 1;
-  for (; j < raws.length && seen < MAX_SCAN; j++) {
+  let j = next[from];
+  for (; j < raws.length && seen < MAX_SCAN; j = next[j]) {
+    seen++;
     const item = ITEM.exec(raws[j]);
     if (item) {
       if (item[1].length < indent) break;
       entries = true;
-      seen++;
       continue;
     }
     const f = FENCE.exec(raws[j]);
-    if (!f) continue;
-    seen++;
     const ind = indentOf(raws[j]);
     if (ind <= 3 || (end >= 0 && ind < indent)) break;
     if (end >= 0) after++;
@@ -98,6 +110,7 @@ export function parse(text) {
   const eol = /\r?\n/.exec(text)?.[0] ?? '\n';
   const parts = text.split(/(\r?\n)/);
   const raws = parts.filter((_, i) => i % 2 === 0);
+  const next = nextMarks(raws);
   /** @type {Line[]} */
   const lines = [];
   let fence = '';
@@ -119,7 +132,7 @@ export function parse(text) {
     }
     // Lines inside a fenced code block are text, whatever they look like. A fence closes only on a
     // line holding nothing but a fence of the same kind, at least as long.
-    const opening = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
+    const opening = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       lines.push({ raw, eol: end, block });
@@ -145,7 +158,7 @@ export function parse(text) {
       const limit = open[open.length - 1] + 5;
       const indent = indentOf(raw);
       if (indent <= limit && (indent !== plain.indent || i / 2 > plain.last)) {
-        const found = deepBlock(raws, i / 2, limit);
+        const found = deepBlock(raws, next, i / 2, limit);
         deep = found.end;
         if (found.plain >= 0) plain = { indent, last: found.plain };
       }

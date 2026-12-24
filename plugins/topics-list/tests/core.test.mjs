@@ -547,11 +547,13 @@ test('a deep code block with too much after it to check hides no entry', () => {
   }
 });
 
-test('a file full of deep fences is still read quickly', () => {
-  for (const lines of ['    ```js\n', '    ```\n    - [ ] x\n    ```\n']) {
+test('a file full of deep fences, blank lines or backticks is still read quickly', () => {
+  const fences = '    ```js\n';
+  for (const lines of [fences.repeat(20000), '    ```\n    - [ ] x\n    ```\n'.repeat(20000), fences.repeat(499) + '\n'.repeat(1000000), `    ${'`'.repeat(500000)}a\`\n`]) {
     const start = performance.now();
-    core.parse('- [ ] a\n' + lines.repeat(20000));
-    assert.ok(performance.now() - start < 8000);
+    core.parse('- [ ] a\n' + lines);
+    const ms = performance.now() - start;
+    assert.ok(ms < 5000, `${Math.round(ms)} ms`);
   }
 });
 

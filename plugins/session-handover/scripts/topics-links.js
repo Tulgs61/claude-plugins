@@ -21,7 +21,7 @@ const { spawnSync } = require('node:child_process');
 const FILE_NAME = 'TOPICS.md';
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 // A fence at any depth, and what follows it: only one with nothing after it closes a block.
-const FENCE = /^ *(`{3,}(?!.*`)|~{3,})([^]*)/;
+const FENCE = /^ *(`{3,}(?![^`]*`)|~{3,})([^]*)/;
 // Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read.
 const MAX_SCAN = 500;
 const HOST = /^\w[\w.-]*$/;
@@ -37,10 +37,22 @@ function split(lines, from) {
   for (const l of lines.slice(from)) delete l.block;
 }
 
+// For every line the next one that is an entry or a fence, or the number of lines: text in between costs a
+// look ahead nothing.
+function nextMarks(raws) {
+  const next = new Array(raws.length);
+  let mark = raws.length;
+  for (let i = raws.length - 1; i >= 0; i--) {
+    next[i] = mark;
+    if (ITEM.test(raws[i]) || FENCE.test(raws[i])) mark = i;
+  }
+  return next;
+}
+
 // The code block that a fence indented by 4 or more spaces opens at `from`: its closing line as `end`, or -1
 // when the fence is read as text; then fences with its indentation are text up to line `plain`. The same
 // function as in core.mjs, which says when a block is text.
-function deepBlock(raws, from, limit) {
+function deepBlock(raws, next, from, limit) {
   const indent = indentOf(raws[from]);
   const fence = FENCE.exec(raws[from])[1];
   let end = -1;
@@ -49,18 +61,16 @@ function deepBlock(raws, from, limit) {
   let inner = false; // other fences in the block
   let after = 0; // fences after it
   let seen = 0; // entries and fences looked at
-  let j = from + 1;
-  for (; j < raws.length && seen < MAX_SCAN; j++) {
+  let j = next[from];
+  for (; j < raws.length && seen < MAX_SCAN; j = next[j]) {
+    seen++;
     const item = ITEM.exec(raws[j]);
     if (item) {
       if (item[1].length < indent) break;
       entries = true;
-      seen++;
       continue;
     }
     const f = FENCE.exec(raws[j]);
-    if (!f) continue;
-    seen++;
     const ind = indentOf(raws[j]);
     if (ind <= 3 || (end >= 0 && ind < indent)) break;
     if (end >= 0) after++;
@@ -83,6 +93,7 @@ function deepBlock(raws, from, limit) {
 // one (`block`): the block belongs to one entry as a whole.
 function parse(text) {
   const raws = String(text ?? '').split(/\r?\n/);
+  const next = nextMarks(raws);
   const lines = [];
   let fence = '';
   let block = 0;
@@ -98,7 +109,7 @@ function parse(text) {
       lines.push({ raw, block });
       return;
     }
-    const opening = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
+    const opening = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       lines.push({ raw, block });
@@ -123,7 +134,7 @@ function parse(text) {
       const limit = open[open.length - 1] + 5;
       const indent = indentOf(raw);
       if (indent <= limit && (indent !== plain.indent || i > plain.last)) {
-        const found = deepBlock(raws, i, limit);
+        const found = deepBlock(raws, next, i, limit);
         deep = found.end;
         if (found.plain >= 0) plain = { indent, last: found.plain };
       }
@@ -535,7 +546,7 @@ function baselineOf(handoverText) {
   let inSection = false;
   let value = null;
   for (const raw of String(handoverText ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';

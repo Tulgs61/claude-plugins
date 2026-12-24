@@ -16,6 +16,7 @@ version `<version>` is tagged `<name>--v<version>`.
 - `/handover` reads a code block under a second- or third-level entry of `TOPICS.md` (indented by 4 spaces
   or more) as part of that entry, as the topics panel does. Before, its content was read as part of the
   list (#67).
+- A very long line of backticks in `TOPICS.md` or `HANDOVER.md` no longer stalls `/handover`.
 
 ### [0.3.3] - 2026-12-24
 
@@ -644,6 +645,7 @@ version `<version>` is tagged `<name>--v<version>`.
   is still read as text, so it hides no entry after it.
 - Adding is refused where the new entry would make such a broken block look whole and hide an entry in it.
 - `prune` keeps a finished topic when a code block without its closing fence hides an open entry in it.
+- A very long line of backticks in `TOPICS.md` no longer stalls the panel.
 
 ### [0.2.3] - 2026-12-24
 
