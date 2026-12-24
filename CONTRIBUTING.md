@@ -22,19 +22,17 @@ Try a plugin from your clone by adding the clone as a marketplace inside Claude 
 
 ## Checks
 
-Run both before you open a pull request:
+Run this before you open a pull request:
 
 ```bash
 node scripts/verify.mjs
-claude plugin validate --strict .
-claude plugin test plugins/topics-list
 ```
 
 `scripts/verify.mjs` (also run by `.claude/verify.cmd`) does a leak scan, checks every JSON file and the
 syntax of every JavaScript file, and runs all `*.test.js`, `*.test.mjs` and `*.test.cjs` files with
 `node --test`. It exits 0 when the repository is clean and prints every problem it finds otherwise.
-`node scripts/verify.mjs --only <dir>` runs only the tests under `<dir>`; the other checks still cover
-every file. When a Claude Code CLI 2.1.335 or later is found (`claude` on `PATH`, else the newest CLI
+`node scripts/verify.mjs --only <dir>` runs only the tests under `<dir>` and fails when there are none;
+the other checks still cover every file. When a Claude Code CLI 2.1.335 or later is found (`claude` on `PATH`, else the newest CLI
 bundled with the desktop app on macOS), it also runs what CI's "validate plugins" job runs:
 `claude plugin validate --strict` for the marketplace and every plugin, and `claude plugin test` for a
 plugin with a hooks module (its `*.test.tsx` files). Without such a CLI it says so and skips them;

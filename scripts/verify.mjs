@@ -11,7 +11,10 @@
 // Without a file the leak scan is skipped with a notice; the other checks still run.
 // Findings name the pattern by its line number in leaks.txt, never by its text.
 //
-// --only <dir>  run only the tests under <dir> (the leak, JSON and syntax checks still cover every file).
+// It checks the whole repository, from whichever of its directories it is started.
+//
+// --only <dir>  run only the tests under <dir>, relative to the repository root (the leak, JSON and syntax
+//               checks still cover every file). A <dir> without test files is a failure.
 // --no-validate skip the plugin validation below.
 //
 // Plugin validation: in a repository with .claude-plugin/marketplace.json, the same checks as CI's
@@ -43,9 +46,11 @@ const git = args => {
   }
 };
 
+const top = git(['rev-parse', '--show-toplevel']);
+if (top) process.chdir(top);
+
 function findLeaksFile() {
   const roots = [];
-  const top = git(['rev-parse', '--show-toplevel']);
   if (top) roots.push(top);
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (common) roots.push(path.dirname(common));
@@ -78,8 +83,9 @@ const leaksFile = findLeaksFile();
 const leaks = leaksFile ? loadLeaks(leaksFile) : [];
 if (!leaksFile) console.log('verify: no .claude/private/leaks.txt, leak scan skipped');
 
-const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
-  .split('\n')
+// -z: without it git quotes names with non-ASCII characters, and the quoted name opens no file.
+const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
+  .split('\0')
   .filter(Boolean);
 
 for (const f of files) {
@@ -111,6 +117,8 @@ const tests = files.filter(f => /\.test\.(js|mjs|cjs)$/.test(f) && (!only || f.s
 if (tests.length) {
   const t = spawnSync(process.execPath, ['--test', ...tests], { stdio: 'inherit' });
   if (t.status !== 0) problems.push(`node --test exited ${t.status}`);
+} else if (only) {
+  problems.push(`--only ${only.slice(0, -1)}: no test files under that directory`);
 }
 
 const version = cli => {

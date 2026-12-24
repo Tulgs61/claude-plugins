@@ -336,3 +336,32 @@ test('verify.mjs: plugin validation runs only in a marketplace repository, and -
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /plugin validation|plugins validated/);
 });
+
+const PASSING_TEST = "import test from 'node:test';\ntest('ok', () => {});\n";
+
+test('verify.mjs: --only with a directory that matches no test file fails and names the directory', t => {
+  const dir = scratchRepo(t, { 'a/x.test.mjs': PASSING_TEST, 'b/note.txt': 'no tests here\n' });
+  const only = (...args) => run(process.execPath, [path.join('scripts', 'verify.mjs'), '--only', ...args], dir);
+  assert.equal(only('a').status, 0, 'a directory with tests passes');
+  assert.equal(only('a/').status, 0, 'a trailing slash is ignored');
+  for (const gone of ['b', 'renamed']) {
+    const r = only(gone);
+    assert.equal(r.status, 1, `--only ${gone} tested nothing and must fail`);
+    assert.match(r.stderr, new RegExp(`--only ${gone}: no test files`));
+  }
+  assert.equal(only().status, 2, 'a missing directory argument is a usage error');
+});
+
+test('verify.mjs: a file with a non-ASCII name is checked like any other', t => {
+  const dir = scratchRepo(t, { 'größe.json': '{' });
+  const r = verifyIn(dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /invalid JSON gr.*e\.json/);
+});
+
+test('verify.mjs: run from a subdirectory it still covers the whole repository', t => {
+  const dir = scratchRepo(t, { 'bad.json': '{', 'sub/ok.json': '{}' });
+  const r = run(process.execPath, [path.join('..', 'scripts', 'verify.mjs')], path.join(dir, 'sub'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /invalid JSON bad\.json/);
+});

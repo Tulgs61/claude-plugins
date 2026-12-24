@@ -249,7 +249,7 @@ plugins/mockup-loop/              mockup-loop plugin
 plugins/topics-list/              topics-list plugin (hooks module)
 docs/plans/                       implementation plans
 docs/specs/                       design specs
-tests/marketplace.test.mjs        manifest consistency, verify.mjs leak-list handling
+tests/                            manifest and README consistency, verify.mjs, TOPICS.md parser parity
 scripts/verify.mjs                repo check: leak scan, JSON, JS syntax, all tests
 .claude/verify.cmd                runs scripts/verify.mjs
 CHANGELOG.md                      release notes, one section per plugin
@@ -260,7 +260,6 @@ SECURITY.md                       how to report a vulnerability
 Check everything locally:
 
 ```bash
-claude plugin validate .
 node scripts/verify.mjs
 ```
 
