@@ -59,7 +59,8 @@ the repository except the ledger file.
   ledger: do not write it; tell the caller to use `/tasks-run add` instead. Otherwise you may add tasks
   and rework tasks whose `status` is `todo` or `blocked`. Every other task (`in_progress`, `done`,
   `verified`, `merged`) stays exactly as it is, including its branch, worktree, evidence and PR.
-  A task's `verifyPassed` is the helper's record of its own check: never write or change it.
+  A task's `verifyPassed` and the ledger's `startCommit` are the helper's own records: never write or
+  change them, in a new ledger either.
   New ids continue after the highest existing one.
 - **Tasks that need acceptance** (a refresh only): a task with `needsAcceptance` true came in as a
   title-only inbox line. When your refresh gives it a non-empty `acceptance`, remove its

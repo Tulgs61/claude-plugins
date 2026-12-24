@@ -21,7 +21,7 @@ tasks, 6 without the documentation), and the engine runs 3 tasks at once however
 
 How often (4) repeats (3) exactly: in five local repositories with past runs, 120 of 164 task merges have the
 very tree of the merged task branch (111 of 119 in the one with long chains, 9 of 45 in the others). So the
-skip helps chains; for wide plans (b) and (c) do. With the dependency condition below, 107 of the 164 remain (99 of
+skip helps chains; for wide plans (b) and (c) do. With the dependency condition below, at most 107 of the 164 remain (99 of
 119 in the one with chains). The other conditions cannot be replayed from git; in the ten task worktrees of a past run
 that still exist, none holds an ignored entry its integration worktree lacks.
 
@@ -48,6 +48,9 @@ The inbox drops the key (it is not in `TASK_KEYS`) and `tasks-plan` is told neve
 fence: whoever edits the ledger by hand can fake the record, as they can fake `status: verified` today.
 
 **Skip.** `mergeUnderLock` runs `setup` after `merge --no-commit` as today, then takes `git write-tree`. It skips `verify` and `suite` only when all of these hold; otherwise it runs both as today:
+
+(The rows on dependency files and ignored entries, and the two paragraphs on them, were replaced after the code
+review; see "Changed after the code review".)
 
 | Condition | Otherwise the evidence says |
 |---|---|
@@ -99,7 +102,8 @@ show, so the comparison became stricter than the table above:
 - Both worktrees are read from the disk after `setup`: every folder (an empty one is invisible to git), and every file
   with its bytes and executable bit (`core.fileMode=false`, line endings, clean filters, letter case). An ignored entry
   counts by name and by file or folder. Everything in the task's worktree must be in the integration worktree; evidence:
-  `files differ from the task's worktree: <up to 3>`. This replaces the last row. On the worktrees of a past run
+  `files differ from the task's worktree: <up to 3>`. A folder or non-ignored file only the integration worktree has counts too (`files only in the integration worktree`).
+  This replaces the last row. On the worktrees of a past run
   (about 1000 files) it takes 0.13 s each.
 - `verifyPassed` also holds `files`, a digest of that reading right after the check, so a file deleted between verify and
   merge is noticed (`the task's worktree changed after verify`).

@@ -1595,6 +1595,9 @@ function whyCheckAgain(ctx, t, branch, integration, checkCommand) {
     const here = filesOnDisk(integration);
     const differing = [...checked].filter(([p, what]) => here.get(p) !== what).map(([p]) => p);
     if (differing.length) return `files differ from the task's worktree: ${differing.slice(0, 3).join(', ')}`;
+    // Ignored entries only the integration worktree has are what `setup` installed or earlier checks left.
+    const extra = [...here].filter(([p, what]) => !checked.has(p) && !what.startsWith('ignored ')).map(([p]) => p);
+    if (extra.length) return `files only in the integration worktree: ${extra.slice(0, 3).join(', ')}`;
     return null;
   } catch (e) {
     return `could not compare with the verified commit: ${tail(e && e.message).slice(0, 200)}`;

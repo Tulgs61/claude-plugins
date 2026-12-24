@@ -3,6 +3,7 @@
 // outside the repository, so the tests count real runs instead of trusting the evidence.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { TOPIC, sandbox, task } from './helpers/git-sandbox.mjs';
@@ -392,6 +393,34 @@ test('an ignored file that verify saw and that is gone at the merge means the fu
   assertChecked(sb, 'T1', "the task's worktree changed after verify");
 });
 
+test('a file or folder only the integration worktree has means the full check, an ignored one does not', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')], setup: null, ignore: ['*.pyc'], files: { 'pkg/a.txt': 'a\n' } });
+  sb.write(sb.integration, 'pkg/a.pyc', 'x\n');
+  const w = sb.ok('worktree', 'T1').worktree;
+  sb.git(w, 'rm', '-q', 'pkg/a.txt');
+  sb.git(w, 'commit', '-q', '-m', 'drop pkg');
+  assert.equal(existsSync(path.join(w, 'pkg')), false);
+  sb.ok('verify', 'T1');
+  sb.ok('status', 'T1', 'verified');
+  sb.checks();
+  assertChecked(sb, 'T1', 'files only in the integration worktree: pkg', ['verify']);
+
+  const gen = skipSandbox(t, { tasks: [task('T1')], setup: null });
+  gen.work('T1');
+  gen.writeLedger({ ...gen.ledger(), setup: 'echo x > gen.txt' });
+  assertChecked(gen, 'T1', 'files only in the integration worktree: gen.txt', ['verify']);
+});
+
+test('verify still passes when the worktree holds something it cannot read, and records nothing', posix, t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  const w = sb.ok('worktree', 'T1').worktree;
+  sb.commit(w, 'a.txt', 'a\n');
+  assert.equal(spawnSync('mkfifo', [path.join(w, 'pipe')]).status, 0);
+  assert.equal(sb.git(w, 'status', '--porcelain', '--untracked-files=all'), '', 'git does not list a FIFO');
+  assert.equal(sb.ok('verify', 'T1').verify, 'passed');
+  assert.equal('verifyPassed' in sb.taskOf('T1'), false);
+});
+
 // ---- the run's start ---------------------------------------------------------------------------------------
 
 test('a dependency change of this run still counts after the base took it in and the run was resumed', t => {
@@ -406,6 +435,32 @@ test('a dependency change of this run still counts after the base took it in and
   assert.equal(sb.ledger().startCommit, start, 'recorded once');
   sb.work('T2');
   assertChecked(sb, 'T2', 'dependencies changed in this run: package.json');
+});
+
+test('the start stays the first one when the base moves before anything is merged', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  const start = sb.ledger().startCommit;
+  sb.ok('finish', 'stopped', 'later', 'run-one');
+  sb.commit(sb.repo, 'package.json', '{}\n');
+  sb.git(sb.repo, 'push', '-q', 'origin', 'main');
+  sb.ok('prepare', 'run-two');
+  assert.equal(sb.ledger().startCommit, start, 'not overwritten');
+  sb.ok('finish', 'stopped', 'later', 'run-two');
+  const { startCommit, ...without } = sb.ledger();
+  sb.writeLedger(without);
+  sb.ok('prepare', 'run-three');
+  assert.equal(sb.ledger().startCommit, startCommit, 'the integration branch, not the moved base');
+});
+
+test('an integration branch with commits of its own gives no start', t => {
+  const sb = skipSandbox(t, { tasks: [task('T1')] });
+  sb.ok('finish', 'stopped', 'later', 'run-one');
+  sb.commit(sb.integration, 'package.json', '{}\n');
+  const { startCommit, ...without } = sb.ledger();
+  assert.ok(startCommit);
+  sb.writeLedger(without);
+  sb.ok('prepare', 'run-two');
+  assert.equal('startCommit' in sb.ledger(), false);
 });
 
 test('a run whose start is not on record gets the full check, and a resume does not invent one', t => {

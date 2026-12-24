@@ -143,10 +143,11 @@ than 3 and the check can run several times at once. A number you name wins.
 
 ### Skipped merge checks
 
-A merge runs `setup`, `verify.cmd` and `suite` on the integration branch. `verify.cmd` and `suite` are skipped when
-they would only repeat the `verify` the helper itself ran in the task's worktree, which is common in chains of
-dependent tasks. After a passing `verify` the helper records the commit and the command in the task's
-`verifyPassed`; what an implementer reports never counts. The merge skips only when all of this holds:
+A merge runs `setup`, `verify.cmd` and `suite` on the integration branch. `verify.cmd` and `suite` are
+skipped when they would only repeat the `verify` the helper itself ran in the task's worktree, which is
+common in chains of dependent tasks. After a passing `verify` the helper records the commit, the command and
+a digest of the files on disk in the task's `verifyPassed`; what an implementer reports never counts. The
+merge skips only when all of this holds:
 
 - the record is for the tip of the task branch and for the verify command the merge would run;
 - `suite` is absent or the same command;
@@ -154,16 +155,18 @@ dependent tasks. After a passing `verify` the helper records the commit and the 
 - with a `setup`, no dependency file changed since the run's start (the ledger's `startCommit`): the usual
   manifests, lock files, settings and patches of npm, yarn, pnpm, bun, pip, Poetry, uv, Pipenv, Cargo, Go, Bundler
   and Composer, as listed in `DEPENDENCY_FILE_RE` in `scripts/tasks-git.js`;
-- the task's worktree is still as `verify` left it, and everything in it is in the integration worktree too: the
-  same folders, and files with the same bytes and executable bit, compared on disk because `git status` does not
-  show every difference (empty folders, line endings, filters). An ignored entry counts by its name and by
-  whether it is a folder; a folder that is ignored as a whole is one entry.
+- the task's worktree is still as `verify` left it, and both worktrees hold the same folders and files, with the same
+  bytes and executable bit, compared on disk because `git status` does not show every difference (empty folders,
+  line endings, filters). An ignored entry counts by its name and by whether it is a folder; a folder that is
+  ignored as a whole is one entry. The integration worktree may have more ignored entries than the task's.
 
 In any doubt the full check runs. `verify` records nothing when its check left files behind, when a file is
-hidden from `git status` (`skip-worktree`, `assume-unchanged`) or when the repository has submodules. `setup`
-always runs. The first merge of a run often runs in full, because the check's own ignored output (a cache, a
-coverage folder) is not in the integration worktree yet. The task's evidence says that the check was skipped, or why it was not, and the `merge` answer
-carries `checkSkipped`. [Limitations](#limitations) names what a skipped check can miss.
+hidden from `git status` (`skip-worktree`, `assume-unchanged`) or when the repository has submodules.
+`setup` always runs. The first merge of a run often runs in full, because the check's own ignored output (a
+cache, a coverage folder) is not in the integration worktree yet. Ignored output with a new name each time,
+and new files whose line endings differ from a fresh checkout (`core.autocrlf=true` on Windows), lead to the
+full check as well. The task's evidence says that the check was skipped, or why it was not, and the `merge`
+answer carries `checkSkipped`. [Limitations](#limitations) names what a skipped check can miss.
 
 ### Removing worktrees after a merge
 
@@ -347,7 +350,8 @@ the ledger only when you asked for PRs. A repository turns the verify gate on by
   still run alongside it.
 - A merge skips its check without comparing the content of ignored files and folders (see
   [Skipped merge checks](#skipped-merge-checks)). It can miss an ignored file whose content differs or that lies
-  in a folder ignored as a whole, a package installed by hand and never declared, packages that were outdated
+  in a folder ignored as a whole, ignored files only the integration worktree has, an ignored file the check itself
+  removes, a package installed by hand and never declared, packages that were outdated
   before the run, stale build output, a changed dependency file that is not on the helper's list, and a check
   that inspects git state or its own path instead of files. Such a problem shows up at the
   next full check, in a dependent task's `verify` or in CI. The record is a plain ledger field: whoever edits the
