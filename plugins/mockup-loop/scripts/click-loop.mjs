@@ -450,7 +450,8 @@ async function cmdWait(opts) {
     try {
       current = readRound(dir);
     } catch {
-      /* keep waiting */
+      // The loop ended (`stop --clean`): nobody can pick any more. Anything else: keep waiting.
+      if (!fs.existsSync(path.join(dir, MARKER))) return finish(jsonLine({ superseded: true, round }), 3);
     }
     if (current > round) return finish(jsonLine({ superseded: true, round }), 3);
     if (Date.now() >= deadline) return finish(jsonLine({ timeout: true, round }), 2);

@@ -114,6 +114,18 @@ test('spec 6: wait exits 3 when the round moves on', async t => {
   assert.deepEqual(JSON.parse(r.stdout), { superseded: true, round: 1 });
 });
 
+test('wait ends as superseded at once when stop --clean deletes its loop dir', async t => {
+  const dir = initLoop(t);
+  const waiting = runAsync(['wait', '--dir', dir, '--timeout-sec', '20']);
+  await sleep(700);
+  const started = Date.now();
+  assert.equal(run(['stop', '--dir', dir, '--clean']).status, 0);
+  const r = await waiting;
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { superseded: true, round: 1 });
+  assert.ok(Date.now() - started < 10_000, 'it does not run to its timeout');
+});
+
 test('spec 6: wait exits 2 on timeout, and --round selects the round', t => {
   const dir = initLoop(t);
   write(dir, 'picks.jsonl', '{"round":1,"id":"r1-a"}\n');

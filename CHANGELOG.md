@@ -526,6 +526,14 @@ version `<version>` is tagged `<name>--v<version>`.
 
 ## mockup-loop
 
+### [0.2.2] - 2026-12-24
+
+#### Fixed
+
+- `wait` ends at once (exit 3, superseded) when `stop --clean` deletes its loop directory. Before, it ran
+  on to its timeout, up to 10 minutes, and then asked Claude about a loop that was already finished.
+- The skill says that an open page's own polling does not keep the local server alive.
+
 ### [0.2.1] - 2026-12-15
 
 #### Fixed

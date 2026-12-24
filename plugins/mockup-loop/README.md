@@ -94,7 +94,7 @@ click.
 |---|---|---|
 | `0` | `{"round":R,"id":"...","note":"...","at":"<ISO time>"}` | The first pick for the round. |
 | `2` | `{"timeout":true,"round":R}` | No pick within `--timeout-sec`. Claude asks in chat or waits again. |
-| `3` | `{"superseded":true,"round":R}` | `round.txt` moved past `R`; this waiter is obsolete. |
+| `3` | `{"superseded":true,"round":R}` | `round.txt` moved past `R`, or `stop --clean` deleted the loop dir; this waiter is obsolete. |
 | `1` | (stderr) | Usage error or unreadable loop dir. |
 
 `wait` reads `picks.jsonl` itself every 500 ms (no shell tools), handles lines that arrive in several

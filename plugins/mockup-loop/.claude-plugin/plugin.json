@@ -1,7 +1,7 @@
 {
   "name": "mockup-loop",
   "displayName": "Mockup Loop",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Lets you pick UI variants by clicking instead of describing them. Claude shows the variants side by side, inline in the chat, as a private artifact for larger mockups, or in a local page on 127.0.0.1, builds the next round from your pick, and implements the chosen design 1:1.",
   "author": {
     "name": "Tulgs61"
