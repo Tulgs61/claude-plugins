@@ -161,6 +161,38 @@ test('fences: a fence that is never closed runs to the end of the text', () => {
   assert.match(out, /```\n## Follow-ups\nUNCLOSED-KEPT\n``` not-a-closer\n## Open questions x\nALSO-KEPT$/);
 });
 
+for (const [marker, pad] of [['1. ', '   '], ['- ', '  '], ['10) ', '    '], ['  * ', '    ']]) {
+  test(`fences: a fence opened on the list line "${marker}" and closed at indent ${pad.length} ends there`, () => {
+    const out = freshResume([
+      '# H', '', '## Follow-ups', `${marker}\`\`\`bash`, `${pad}DROPPED`, `${pad}\`\`\``, '',
+      '## Next action', `${marker}\`\`\`bash`, `${pad}# a comment`, `${pad}npm test`, `${pad}\`\`\``, '', '## Follow-ups', 'DROPPED', '', '## Traps', 'TRAP-KEPT', '',
+    ].join('\n'));
+    assert.match(out, /## Next action\n.*bash\n *# a comment\n *npm test\n *```\n/);
+    assert.doesNotMatch(out, /DROPPED|Follow-ups/);
+    assert.match(out, /## Traps\nTRAP-KEPT/);
+  });
+}
+
+test('fences: a list line that only begins with backticks hides no later heading', () => {
+  const head = ['# H', '', '## Done', '- ``` lines in TOPICS.md must be closed', ''];
+  const next = ['', '## Next action', 'DO THIS', ''];
+  const block = (...inside) => ['```', ...inside, '```'];
+  for (const [name, lines] of Object.entries({
+    text: [...head, 'Run:', '', ...block('npm test'), ...next],
+    'a later block': [...head, ...block('npm test'), ...next, '## Traps', '```bash', 'npm run x', '```', 'TRAP', ''],
+    'a comment in the block': [...head, ...block('## build', 'make'), ...next, '```bash', 'npm test', '```', 'AFTER', ''],
+    'two comments in the block': [...head, ...block('## build', '## all', 'make'), ...next, '```bash', 'npm test', '```', 'AFTER', ''],
+    'a block in the same item': [...head, ...block('npm test').map(l => `  ${l}`), ...next],
+    'an open fence after it': [...head, ...block('npm test'), ...next, '```', 'open', ''],
+  })) assert.match(freshResume(lines.join('\n')), /## Next action\nDO THIS/, name);
+});
+
+test('fences: an unclosed fence on a list line ends at the next unindented heading', () => {
+  const out = freshResume(['# H', '', '## Next action', '- ```', '  code', '## Follow-ups', 'DROPPED', '', '## Traps', 'TRAP-KEPT', ''].join('\n'));
+  assert.doesNotMatch(out, /DROPPED/);
+  assert.match(out, /## Traps\nTRAP-KEPT/);
+});
+
 // --- Amendment 3: cutting the reduced handover ---
 
 const LIMIT = 4000;
@@ -267,6 +299,8 @@ test('a finished plan is never named, even when its mtime is the newest; the new
     ['z-newer-open.md', 'approved', now - 2000],
     ['m-done.md', 'done', now - 1000],
     ['n-abandoned.md', 'abandoned', now],
+    ['o-comment.md', 'done  # merged in #45', now],
+    ['p-quoted-comment.md', '"done" # shipped', now],
   ];
   for (const [name, status, t] of files) {
     const p = path.join(plans, name);
@@ -277,7 +311,7 @@ test('a finished plan is never named, even when its mtime is the newest; the new
   assert.equal(r.status, 0, r.stderr);
   const ctx = context(r.stdout);
   assert.ok(ctx.includes(`re-read the plan ${path.join(plans, 'z-newer-open.md')};`), ctx);
-  for (const name of ['a-older-open.md', 'm-done.md', 'n-abandoned.md']) assert.ok(!ctx.includes(name), name);
+  for (const name of ['a-older-open.md', 'm-done.md', 'n-abandoned.md', 'o-comment.md', 'p-quoted-comment.md']) assert.ok(!ctx.includes(name), name);
 });
 
 // --- Amendment 5: another user's marker, at hook level ---

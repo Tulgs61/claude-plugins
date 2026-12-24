@@ -46,7 +46,8 @@ Examples:
 
 `hooks/hooks.json` registers `hooks/session-start-context.js` for the `startup`, `resume`, `clear` and
 `compact` sources. It runs with **`node`**, so Node.js must be on your `PATH`. It uses only Node
-built-ins, never shells out, and is fail-open: on any error it exits 0 and prints nothing.
+built-ins, never shells out, and is fail-open: on any error it exits 0 and prints
+nothing, except that a `HANDOVER.md` it cannot read after `/fresh` is reported to the session.
 
 What it adds to the session context, by source:
 

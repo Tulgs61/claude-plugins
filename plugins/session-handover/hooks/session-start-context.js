@@ -9,7 +9,8 @@
 // - every source but compact (and not after a fresh resume): hint at /pickup when HANDOVER.md exists.
 //
 // Fail-open: on bad input or any internal error (a missing module, a closed stdout) it exits 0 and
-// prints nothing. Built-in modules only, no child processes.
+// prints nothing. A handover that cannot be read after /fresh is the exception: the session is told.
+// Built-in modules only, no child processes.
 
 // Last-resort guard, installed before anything that can fail: swallow the error and keep exit 0.
 process.on('uncaughtException', () => {
@@ -113,13 +114,24 @@ function consumeMarker(root) {
 // Fenced code blocks among `lines`, as [first, last] line indexes (inclusive). A fence opens with three
 // or more backticks or tildes after at most three spaces (a backtick fence's info string may not
 // contain a backtick) and closes with a bare run of the same character at least as long. A fence that
-// is never closed runs to the last line.
+// is never closed runs to the last line. A fence may also open on a list item's own line ("1. ```sh"). It
+// is then read relative to the item's text, and the first line that is not indented that far ends the
+// item and with it the block, so a list line that just begins with backticks hides nothing after it.
+const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)]) +/;
 function fencedBlocks(lines) {
   const blocks = [];
   let fence = null; // opening fence run (e.g. "```" or "~~~~") while inside a code block
   let start = -1;
+  let list = 0; // width of the marker of the list item a fence opened on, until that item ends; 0 without one
   lines.forEach((line, i) => {
-    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (list && line.trim() !== '' && /^ */.exec(line)[0].length < list) {
+      if (fence) blocks.push([start, i - 1]);
+      fence = null;
+      list = 0;
+    }
+    const marker = fence ? null : LIST_MARKER.exec(line);
+    const lead = marker ? marker[0].length : list;
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.slice(lead));
     if (fence) {
       if (f && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === '') {
         blocks.push([start, i]);
@@ -128,6 +140,7 @@ function fencedBlocks(lines) {
     } else if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
       fence = f[1];
       start = i;
+      list = lead;
     }
   });
   if (fence) blocks.push([start, lines.length - 1]);
@@ -214,7 +227,7 @@ function frontMatterStatus(file) {
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() === '---') break;
     const m = /^status\s*:\s*(.*)$/i.exec(lines[i]);
-    if (m) return m[1].trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+    if (m) return m[1].replace(/(^|\s)#.*$/, '').trim().replace(/^['"]|['"]$/g, '').toLowerCase();
   }
   return null;
 }
