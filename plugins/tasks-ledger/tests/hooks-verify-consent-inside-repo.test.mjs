@@ -198,3 +198,25 @@ test('amendment 31: approve without a terminal leaves stdout empty and says only
   assert.match(seam.stderr, /needs a terminal/);
   assert.equal(existsSync(storePath(env)), false);
 });
+
+test('revoke on a submodule drops the approvals of every check directory in it, and no others', { skip: !POSIX }, async () => {
+  const env = freshEnv();
+  const inner = makeGitRepo('sub-source');
+  writeFileSync(join(inner, 'a'), 'a');
+  git(inner, 'add', '-A');
+  git(inner, 'commit', '-qm', 'a');
+  const sup = makeGitRepo('super');
+  git(sup, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner, 'mod');
+  const own = join(sup, 'mod');
+  for (const dir of [sup, own, join(own, 'pkg'), inner]) writeVerify(dir, 'exit 7\n');
+  // The identities the consent script gives them: a submodule's check directory stands for itself.
+  const hash = commandHash('exit 7\n');
+  const { repoIdentity: identity } = await import(CONSENT);
+  assert.equal(identity(join(own, 'pkg')), join(own, 'pkg'));
+  writeFileSync(storePath(env), JSON.stringify({
+    entries: [sup, own, join(own, 'pkg'), inner].map(d => ({ repo: identity(d), sha256: hash })),
+  }));
+  const r = await detached([CONSENT, 'revoke', own], { env, cwd: sup });
+  assert.match(r.stdout, /^Revoked 2 approval\(s\)/);
+  assert.deepEqual(storeEntries(env).map(e => e.repo), [identity(sup), identity(inner)]);
+});

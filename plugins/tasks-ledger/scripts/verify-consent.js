@@ -190,12 +190,16 @@ function writeStore(file, entries) {
   }
 }
 
+// The native call comes first, as in verify-gate.js: it also gives the letter case on disk.
 function realPath(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
+  for (const resolve of [fs.realpathSync.native, fs.realpathSync]) {
+    try {
+      return resolve(p);
+    } catch {
+      // Not there, or not resolvable this way.
+    }
   }
+  return path.resolve(p);
 }
 
 // The nearest directory at or above `dir` that contains a .git entry (directory or file), or null.
@@ -651,7 +655,11 @@ function revoke(dir, { env = process.env, out = process.stdout, err = process.st
   const repo = repoIdentity(path.resolve(dir));
   const entries = usableEntries(store, err);
   if (entries === null) return 2;
-  const kept = entries.filter(e => e.repo !== repo);
+  // Where git's common directory is not the checkout's own (a submodule), every check directory is its own
+  // identity: all of them inside this checkout go, as they do for any other repository.
+  const top = findGitRoot(realPath(path.resolve(dir)));
+  const own = top !== null && !repo.endsWith(`${path.sep}.git`);
+  const kept = entries.filter(e => e.repo !== repo && !(own && findGitRoot(e.repo) === top));
   if (kept.length !== entries.length) writeStore(store, kept);
   out.write(`Revoked ${entries.length - kept.length} approval(s) for ${shownPath(repo)}.\n`);
   return 0;

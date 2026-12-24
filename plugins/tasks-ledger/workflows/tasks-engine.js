@@ -38,11 +38,12 @@ const reviewModelOf = r => (TASK_MODELS.includes(r.reviewModel) ? r.reviewModel 
 // times; the next rejection blocks it.
 const REVIEW_FIX_ROUNDS = 2;
 const OPS_EFFORT = 'low';
-// `verify` and `merge` run the repo's verify command (often 30+ minutes), longer than the Bash tool's
-// 10-minute foreground limit, which killed merges half-way. A background Bash job does not help: a
+// `verify` and `merge` run the repo's verify command (often 30+ minutes) and `prepare` the ledger's setup
+// (an install can take many), longer than the Bash tool's 10-minute foreground limit, which killed
+// merges half-way. A background Bash job does not help: a
 // workflow agent cannot wait for its notification. So these run detached through ops-detach.js (next
 // to the helper script), and the ops agent waits for them in slices shorter than the limit.
-const LONG_OPS = new Set(['verify', 'merge']);
+const LONG_OPS = new Set(['prepare', 'verify', 'merge']);
 // Values the helper hands back before they go into prompts and command lines.
 const GIT_REF = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/;
 // Everything bash still expands inside double quotes, plus control characters (C0, DEL, C1) and the
@@ -294,7 +295,8 @@ function serialised(fn) {
   return run;
 }
 
-// An answer without a check, or one whose check fails, is a failed attempt, never an answer.
+// An answer without a check, or one whose check fails, is a failed attempt, never an answer. When every
+// attempt failed, `lost` says that nothing is known about what the command did.
 async function runOps(command, repeat = false, out = null) {
   const name = command.split(' ')[0];
   let altered = 0;
@@ -334,11 +336,12 @@ async function runOps(command, repeat = false, out = null) {
   if (altered > 0) {
     return {
       ok: false,
+      lost: true,
       error: `helper answer was altered in transit: ${altered} of ${OPS_ATTEMPTS} relayed answers to ${name} failed their check`,
     };
   }
   // No relay answered at all: possibly a usage limit, which `runOpsWaiting` checks with a probe.
-  return { ok: false, unanswered: true, error: `no answer from the helper after ${OPS_ATTEMPTS} attempts` };
+  return { ok: false, lost: true, unanswered: true, error: `no answer from the helper after ${OPS_ATTEMPTS} attempts` };
 }
 
 // ---- usage limits ------------------------------------------------------------------------------
@@ -475,9 +478,9 @@ const relayOptions = () => {
 // again. Every helper command is safe to repeat; a long one repeated after a wait keeps a result its
 // detached run finished during the wait (`ops-detach.js resume`).
 // `out`: the detached output file of a long command, when the caller repeats one call (a merge retry
-// joins the detached merge its first attempt started); otherwise a fresh one per call.
-async function runOpsWaiting(command, out = LONG_OPS.has(command.split(' ')[0]) ? detachedOut(command, ++longOpSeq) : null) {
-  let repeat = false;
+// joins the detached merge its first attempt started); otherwise a fresh one per call. `repeat`: such a
+// repeated call keeps a result the first one's detached run left behind.
+async function runOpsWaiting(command, out = LONG_OPS.has(command.split(' ')[0]) ? detachedOut(command, ++longOpSeq) : null, repeat = false) {
   for (;;) {
     // Another run took the lock during a wait: this run writes nothing any more.
     if (lockLost) throw new AgentsUnavailable(pauseReason);
@@ -496,7 +499,7 @@ const opsLine = (subcommand, rest) => [subcommand, `"${ledgerPath}"`, ...rest].j
 
 function ops(subcommand, ...rest) {
   const command = opsLine(subcommand, rest);
-  return subcommand === 'verify' ? limitedVerify(() => runOpsWaiting(command)) : serialised(() => runOpsWaiting(command));
+  return serialised(() => runOpsWaiting(command));
 }
 
 // `verify` runs outside the serialised helper path, at most `verifyParallel` at once (the ledger's
@@ -738,6 +741,19 @@ if (!prepared.ok) {
 const maxParallel = Number.isInteger(prepared.maxParallel) && prepared.maxParallel >= 1 ? prepared.maxParallel : 3;
 if (Number.isInteger(prepared.verifyParallel) && prepared.verifyParallel >= 1) verifyParallel = prepared.verifyParallel;
 
+// What the helper warned about (a failed fetch, overlapping files, inbox lines left behind), each once:
+// nothing that stops the run, but the user has to hear of it.
+const WARNINGS_MAX = 20;
+const warnings = [];
+function noteWarnings(answer) {
+  for (const w of list(answer.warnings).map(oneLine)) {
+    if (!w || warnings.includes(w) || warnings.length >= WARNINGS_MAX) continue;
+    warnings.push(w);
+    log(`warning: ${w}`);
+  }
+}
+noteWarnings(prepared);
+
 const tasks = new Map(); // id -> ledger task, in ledger order
 const results = [];
 let stopped = null;
@@ -830,6 +846,8 @@ function finishTask(t, status, note, failure = true) {
 async function block(t, note, failure = true, reviewed = false) {
   if (TASK_ID.test(t.id)) {
     const answer = await ops('status', t.id, 'blocked', quoteText(note), ...(reviewed ? ['reviewed'] : []));
+    // The merge landed and only its answer was lost: the ledger says so, and the work is in place.
+    if (answer.merged === true) return finishTask(t, 'merged', `merged (its answer was lost: ${note})`);
     if (!answer.ok) note = `${note} (ledger not updated: ${answer.error || 'no answer'})`;
   }
   finishTask(t, 'blocked', note, failure);
@@ -856,8 +874,19 @@ async function merge(t) {
   finishTask(t, 'merged', `merged @ ${merged.sha || '?'}`);
 }
 
+// Answers { ok: true, tail }, { ok: false, error, output } for work that failed, or { lost } when no
+// usable answer came back. That says nothing about the work, so no implementer is sent to fix it: the
+// call is made once more, on the same detached output file, so it joins a verify that still runs and
+// keeps a result nobody fetched.
 async function verify(t) {
-  const answer = await ops('verify', t.id);
+  const command = opsLine('verify', [t.id]);
+  const out = detachedOut(command, ++longOpSeq);
+  let answer = await limitedVerify(() => runOpsWaiting(command, out));
+  if (answer.lost) {
+    log(`${t.id}: ${answer.error}; asking for the verification once more`);
+    answer = await limitedVerify(() => runOpsWaiting(command, out, true));
+  }
+  if (answer.lost) return { ok: false, lost: `verification gave no usable answer: ${answer.error}` };
   if (answer.ok) return { ok: true, tail: answer.tail };
   const output = [answer.error, answer.tail, list(answer.dirty).join('\n')].filter(Boolean).join('\n');
   return { ok: false, error: answer.error || 'verify failed', output };
@@ -916,6 +945,8 @@ async function driveTask(t) {
     if (pre.ok) {
       log(`${t.id}: the branch already passes verification; going straight to review`);
       checked = pre;
+    } else if (pre.lost) {
+      return block(t, pre.lost);
     } else {
       failure = pre.output;
     }
@@ -928,13 +959,16 @@ async function driveTask(t) {
     if ((await runAgent(implementerPrompt(r, place, verifyFailure, reviewed), { agentType: implementerType, ...modelOf(r.model) })) == null) {
       return { note: 'the implementer did not finish' };
     }
+    place.dirty = false; // that implementer dealt with what an interrupted attempt had left
     let done = await verify(t);
+    if (done.lost) return { note: done.lost };
     if (!done.ok) {
       log(`${t.id}: verification failed (${done.error}); one more implementer attempt`);
       if ((await runAgent(implementerPrompt(r, place, done.output, reviewed), { agentType: implementerType, ...modelOf(r.model) })) == null) {
         return { note: `the implementer did not finish its retry after: ${done.error}` };
       }
       done = await verify(t);
+      if (done.lost) return { note: done.lost };
       if (!done.ok) return { note: `verification failed twice: ${done.error}` };
     }
     return done;
@@ -1077,6 +1111,7 @@ async function syncTasks(label = 'sync') {
       armRefreshTimer();
       // `learn` sets unstartable tasks aside before the first `await` below.
       added = learn(answer.tasks);
+      noteWarnings(answer);
     }
   } finally {
     if (syncing === settled) syncing = null;
@@ -1239,9 +1274,15 @@ if (asideReasons.length) stopped = [...asideReasons, ...(stopped === null ? [] :
 
 phase('finish');
 if (stopped === null && !limitExhausted && prepared.prs === true) {
-  const prs = await ops('prs');
-  prsResult = list(prs.results);
-  if (!prs.ok) stopped = `prs failed: ${prs.error || 'unknown error'}`;
+  try {
+    const prs = await ops('prs');
+    prsResult = list(prs.results);
+    if (!prs.ok) stopped = `prs failed: ${prs.error || 'unknown error'}`;
+  } catch (error) {
+    // The wait for agents ran out here: the tasks are merged, and a resume opens the PRs.
+    if (!(error instanceof AgentsUnavailable)) throw error;
+    stopped = `paused: ${pauseReason}; resume with /tasks-run resume`;
+  }
 }
 if (stopped !== null) stopped = oneLine(stopped);
 
@@ -1249,6 +1290,7 @@ if (stopped !== null) stopped = oneLine(stopped);
 // finished run passes an empty reason, which the helper stores as `null` (`stopReason`).
 // A paused run tries its `finish` once more without a wait: when no relay answers, the ledger keeps
 // `running` and the lock, and the next prepare still resumes it cleanly.
+const pausedBeforeFinish = limitExhausted; // then `stopped` already says so
 let finished;
 try {
   if (lockLost) throw new AgentsUnavailable('the run lock now belongs to another run, so the ledger was left to it');
@@ -1263,8 +1305,7 @@ try {
   };
 }
 // The wait ran out at `finish` itself: the run ends paused too.
-if (limitExhausted && stopped !== null && !stopped.startsWith('paused: ')) stopped = oneLine(`paused: ${pauseReason}; ${stopped}`);
-if (limitExhausted && stopped === null) stopped = oneLine(`paused: ${pauseReason}`);
+if (limitExhausted && !pausedBeforeFinish) stopped = oneLine(`paused: ${pauseReason}${stopped === null ? '' : `; ${stopped}`}`);
 // A refused `finish` leaves the ledger's run status as it was, so the run did not complete: the
 // reason says so, after any earlier one, and a lock now held by another run is reported as `locked`.
 let locked = false;
@@ -1302,4 +1343,5 @@ return {
   runId,
   stopped,
   waiting,
+  warnings,
 };

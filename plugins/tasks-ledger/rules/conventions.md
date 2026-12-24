@@ -113,9 +113,9 @@ the file (committed, so every worktree has it).
   answer from the terminal, never from stdin or arguments, and a changed `verify.cmd` needs a new
   approval. Any other way of recording consent is a tool call under Claude Code's permission
   prompts; deny such a call unless you asked for it (a program can fake a terminal, so the prompt
-  alone is not the boundary). Until then the gate skips the check and asks once per session and
-  project. On native Windows the approve prompt is not available yet, so the gate never runs the
-  check there.
+  alone is not the boundary). Until then the gate skips the check and asks once per session and check
+  directory. On native Windows `approve` asks in the console window it runs in, and the printed
+  command is for PowerShell.
 - The command runs with bash in the directory where the file was found (timeout 3
   minutes; the whole process group is ended on timeout). The hook ignores `CLAUDE_PROJECT_DIR`. It is
   registered for `Stop` and `SubagentStop`, so a subagent working in its own worktree is gated in that

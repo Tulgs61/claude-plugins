@@ -25,6 +25,8 @@ const TIMEOUT_MS = 3 * 60 * 1000;
 // any member is still alive this much later. TIMEOUT_MS + GRACE_MS stays below the hook timeout.
 const GRACE_MS = 5 * 1000;
 const POLL_MS = 100;
+// How long a check that has exited may keep its output open through a background process it left.
+const EXIT_GRACE_MS = 2 * 1000;
 const TAIL_CHARS = 4000;
 // Bytes kept per stream; enough for TAIL_CHARS characters of any encoding.
 const TAIL_BYTES = TAIL_CHARS * 4;
@@ -148,6 +150,17 @@ function readState(file) {
   }
 }
 
+// Which write of the state file is in place: every write puts a new file there (see writeState). null
+// when there is none.
+function stateStamp(file) {
+  try {
+    const stat = fs.lstatSync(file, { bigint: true });
+    return `${stat.ino}:${stat.mtimeNs}`;
+  } catch {
+    return null;
+  }
+}
+
 // Atomic: writes a new file in the same directory, created exclusively with a random suffix and
 // without following links, and renames it over the state file. An interrupted write never leaves an
 // empty or partial state file behind.
@@ -212,14 +225,16 @@ function eventCwd(input) {
 }
 
 // The real path of `p`. When `p` does not exist yet, the real path of its nearest existing ancestor
-// with the rest appended.
+// with the rest appended. The native call comes first: it also gives the letter case on disk.
 function realPathOf(p) {
   const rest = [];
   for (;;) {
-    try {
-      return path.join(fs.realpathSync(p), ...rest);
-    } catch {
-      // Not there (yet); resolve the parent.
+    for (const resolve of [fs.realpathSync.native, fs.realpathSync]) {
+      try {
+        return path.join(resolve(p), ...rest);
+      } catch {
+        // Not there (yet), or not resolvable this way; resolve the parent.
+      }
     }
     const parent = path.dirname(p);
     if (parent === p) return path.join(p, ...rest);
@@ -333,6 +348,7 @@ function startVerifyCommand(bash, command, cwd, timeoutMs = TIMEOUT_MS) {
     let reason = null;
     let closed = null;
     let killed = false;
+    let leftover = false; // the check has ended and what it left in the background is being ended
     const timers = [];
     let settled = false;
 
@@ -404,16 +420,37 @@ function startVerifyCommand(bash, command, cwd, timeoutMs = TIMEOUT_MS) {
       err.add(chunk);
       if (err.total > MAX_OUTPUT_BYTES) end('overflow');
     });
+    // The check ended, but a process it left in the background may hold its output open, so `close` would
+    // only come with that process. After a short grace the exit status counts and the rest of the group is ended.
+    child.on('exit', (status, signal) => {
+      if (settled || reason !== null) return;
+      clearTimeout(limit); // it ended in time, whatever its background processes do
+      timers.push(setTimeout(() => {
+        if (settled || reason !== null) return;
+        leftover = true;
+        signalGroup('SIGTERM');
+        child.stdout.destroy();
+        child.stderr.destroy();
+        closed = { status, signal };
+        timers.push(setInterval(settleIfDone, POLL_MS));
+        timers.push(setTimeout(() => {
+          signalGroup('SIGKILL');
+          killed = true;
+          settleIfDone();
+        }, GRACE_MS));
+      }, EXIT_GRACE_MS));
+    });
     child.on('close', (status, signal) => {
       if (!(child.pid > 0)) {
         finish({ started: false });
         return;
       }
       closed = { status, signal };
-      if (reason === null) finish(result());
+      if (reason === null && !leftover) finish(result());
       else settleIfDone();
     });
-    timers.push(setTimeout(() => end('timeout'), timeoutMs));
+    const limit = setTimeout(() => end('timeout'), timeoutMs);
+    timers.push(limit);
   });
 }
 
@@ -498,9 +535,11 @@ async function onStop(input, session) {
     // The sweep never changes what the stop does.
   }
   if (input.stop_hook_active === true) return 0;
+  const stamp = stateStamp(stateFile);
   const state = readState(stateFile);
   if (!state.dirty) return 0;
-  const check = findCheck(cwd);
+  // From the real path, like the project of the state.
+  const check = findCheck(realPathOf(cwd));
   if (!check) return 0;
 
   // A group- or world-writable check file is not run. The first such stop per session and project
@@ -537,10 +576,15 @@ async function onStop(input, session) {
   // The check could not be started at all (no process was created): let the stop through and leave
   // the state as it was. Any other outcome belongs to a started check.
   if (!result.started) return 0;
+  // Another agent of this session may have edited the project while the check ran. The check did not
+  // judge that edit, so its state stays: a pass does not clear it, and a failure starts the count at one.
+  // A parallel stop writes the state too; both saw the same failure, so it is not counted twice.
+  const untouched = stateStamp(stateFile) === stamp;
   if (result.status === 0 && result.reason === null) {
-    removeState(stateFile);
+    if (untouched) removeState(stateFile);
     return 0;
   }
+  const latest = untouched ? state : readState(stateFile);
 
   let code;
   if (result.reason === 'timeout') code = `timeout after ${TIMEOUT_MS / 1000}s`;
@@ -549,7 +593,7 @@ async function onStop(input, session) {
   else if (result.signal) code = result.signal;
   else code = 'unknown';
   const output = result.output;
-  const failures = state.failures + 1;
+  const failures = untouched ? state.failures + 1 : Math.max(latest.failures, 1);
 
   if (failures >= MAX_FAILURES) {
     removeState(stateFile);
@@ -563,7 +607,7 @@ async function onStop(input, session) {
     return 0;
   }
 
-  writeState(stateFile, { ...state, dirty: true, failures });
+  writeState(stateFile, { ...latest, dirty: true, failures });
   process.stderr.write(
     `verification FAILED (exit ${code}) running .claude/verify.cmd in ${check.dir} ` +
     `(failure ${failures} of ${MAX_FAILURES}). Fix the problem before ending the turn.\n` +

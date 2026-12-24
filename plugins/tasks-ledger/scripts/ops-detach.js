@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs a long tasks-git.js command (verify, merge: often 30+ minutes) detached from the calling shell, so the
+// Runs a long tasks-git.js command (prepare, verify, merge: often 30+ minutes) detached from the calling shell, so the
 // Bash tool's 10-minute limit cannot kill it half-way, and waits for it in slices shorter than that limit.
 //   node ops-detach.js start <out> <script> [args...]  runs `node <script> args...` detached; stdout and stderr go
 //                                                      to <out>, <out>.done holds its exit code once it ends

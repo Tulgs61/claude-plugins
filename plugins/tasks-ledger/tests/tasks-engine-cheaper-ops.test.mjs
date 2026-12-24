@@ -30,12 +30,14 @@ test('ops calls run on the small model at low effort; the last attempt runs on s
   for (const c of opsCalls) assert.equal(c.options.agentType, 'tasks-ledger:relay', `${c.op} uses the relay agent`);
 });
 
-test('verify and merge run detached through ops-detach.js next to the helper; short commands do not', async () => {
+test('prepare, verify and merge run detached through ops-detach.js next to the helper; short commands do not', async () => {
   const { opsCalls } = await runEngine([task('T1')]);
   for (const c of opsCalls) {
     if (c.op === 'verify' || c.op === 'merge') {
       assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" start "\/tmp\/ledger\.ops-(verify|merge)-T1-test1-\d+\.out" "\/tmp\/tasks-git\.js" (verify|merge) "\/tmp\/ledger\.json" T1\n/);
       assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" wait "\/tmp\/ledger\.ops-(verify|merge)-T1-test1-\d+\.out"\n/);
+    } else if (c.op === 'prepare') {
+      assert.match(c.prompt, /node "\/tmp\/ops-detach\.js" start "\/tmp\/ledger\.ops-prepare-test1-test1-1\.out" "\/tmp\/tasks-git\.js" prepare "\/tmp\/ledger\.json" test1\n/);
     } else {
       assert.doesNotMatch(c.prompt, /ops-detach/);
     }

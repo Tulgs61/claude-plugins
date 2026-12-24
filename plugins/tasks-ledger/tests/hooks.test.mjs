@@ -83,6 +83,7 @@ test('dispatch-guard names both missing sections', () => {
   const r = run(GUARD, agentCall('task-implementer', 'just do it'));
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no PROOF and no BUDGET/);
+  assert.match(r.stderr, /`PROOF:` and `BUDGET:`/, 'the message names the form of the labels');
 });
 
 test('dispatch-guard also guards plugin-namespaced and plain implementer agents', () => {

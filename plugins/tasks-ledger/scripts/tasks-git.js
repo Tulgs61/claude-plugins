@@ -500,9 +500,13 @@ const readLock = ctx => {
 
 const isLiveForeign = (lock, runId) => lock && lock.runId !== runId && Date.now() - Number(lock.at) < LOCK_TTL_MS;
 
+// Whether the prepare that wrote this lock still runs. Its setup may take many minutes.
+const stillPreparing = lock => lock.preparing === true && processState(lock.pid) === 'alive';
+
 const lockedFailure = held => {
   const age = Math.round((Date.now() - Number(held.at)) / 60000);
-  fail(`another run (${held.runId}, heartbeat ${age} min ago) holds this ledger; pass takeover to replace it`, { locked: true });
+  const way = stillPreparing(held) ? `it is still being prepared (process ${held.pid}); try again once that has ended` : 'pass takeover to replace it';
+  fail(`another run (${held.runId}, heartbeat ${age} min ago) holds this ledger; ${way}`, { locked: true });
 };
 
 const errCode = e => e && e.code;
@@ -762,8 +766,10 @@ function acquireLock(ctx, runId, takeover, heldRunId) {
     if (tookOver) {
       const at = Number(held.at);
       const sinceStart = heldRunId === undefined && at >= ctx.startedAt && at <= Date.now();
-      const preparing = held.preparing === true && processState(held.pid) === 'alive';
-      if (!takeover || sinceStart || preparing) lockedFailure(held);
+      if (!takeover || sinceStart || stillPreparing(held)) lockedFailure(held);
+    } else if (held && held.runId === runId && stillPreparing(held)) {
+      // A second prepare of this run would run setup in the integration worktree beside the first.
+      fail(`an earlier prepare of ${runId} is still running (process ${held.pid})`);
     }
     // A lock whose bytes cannot be read is moved aside whole, so a failed prepare can put it back.
     let backup = null;
@@ -1075,6 +1081,8 @@ function opStatus(ctx, [id, status, evidence, flag]) {
   const head = flag === 'reviewed' ? git(ctx.root, 'rev-parse', '-q', '--verify', `refs/heads/${taskBranch(ctx, id)}`) : null;
   updateLedger(ctx, () => {
     const t = findTask(ctx, id);
+    // The engine blocks a task whose merge answer it never got. When that merge landed, `merged` stands.
+    if (status === 'blocked' && t.status === 'merged') fail(`${id} is already merged`, { merged: true });
     t.status = status;
     if (evidence !== undefined) t.evidence = String(evidence).slice(0, EVIDENCE_MAX);
     if (head && head.status === 0) t.reviewedHead = head.stdout.trim();
@@ -1187,6 +1195,10 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
     }
 
     const start = resolveStartRef(ctx);
+    // Verify and merge take the check from there, so without it every task would fail at its end.
+    if (git(root, 'show', `${start}:.claude/verify.cmd`).stdout.trim() === '') {
+      fail(`.claude/verify.cmd is missing or empty on ${start}, where the tasks start; ${start === L.baseBranch ? 'commit it there' : 'push it there'} before starting a run`);
+    }
     const intBranch = integrationBranchName(ctx);
     let integration = worktreeOfBranch(root, intBranch);
     if (!integration) {
@@ -1213,6 +1225,9 @@ function opPrepare(ctx, [runId, takeover, heldRunId]) {
     // before the write, so after it only the answer is built.
     let agents;
     const added = withLockGuard(ctx, () => {
+      // Setup may have outlived the run: one that paused meanwhile has recorded its end and dropped the lock.
+      const now = readLock(ctx);
+      if (!now || now.runId !== runId || now.pid !== process.pid) fail(`run ${runId} no longer holds the ledger's lock, so its prepare changed nothing`);
       Object.assign(ctx, readLedgerFile(ctx.ledgerFile));
       agents = agentsOf(ctx.L);
       const { added: ids, consume } = ingestInbox(ctx);
@@ -1863,6 +1878,15 @@ function cleanupUnderLock(ctx, dryRun) {
         ? 'unconfirmed: commits on the integration branch that are in no confirmed task'
         : 'unconfirmed: not every task branch is confirmed';
     }
+  }
+
+  // An unfinished task starts from its one prerequisite's branch, or from its -base branch, which is
+  // made of its prerequisites' branches; its own verify and merge read that base again. The integration
+  // branch may go: prepare makes it anew from the start ref, which then holds the merged work.
+  for (const item of items) {
+    if (item.reason || item.id === null) continue;
+    const needing = L.tasks.filter(t => t.status !== 'merged' && (item.kind === 'base' ? t.id === item.id : depsOf(t).includes(item.id)));
+    if (needing.length) item.reason = `needed by ${needing.map(t => t.id).join(', ')}`;
   }
 
   const view = x => ({ branch: x.branch, worktree: x.worktree });

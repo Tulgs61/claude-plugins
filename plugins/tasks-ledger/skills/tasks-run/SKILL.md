@@ -57,7 +57,8 @@ The first word of the input decides:
 
 1. **Precondition.** Check `git -C <root> ls-files --error-unmatch .claude/verify.cmd`. If the file
    is not committed, stop and ask the user to add and commit a `.claude/verify.cmd` with a fast,
-   safe check command. Nothing else starts until it exists.
+   safe check command. Nothing else starts until it exists. With a remote, the tasks start from
+   `origin/<base branch>`, so it has to be pushed there too; `prepare` refuses the run otherwise.
 2. **Plan.** Run the `tasks-plan` skill with the task list, and say whether PRs were asked for. It
    writes the ledger and returns its path and rounds.
 3. **Approve.** Show the rounds (which tasks run together, which wait for which), the base branch,
@@ -181,7 +182,7 @@ before the task blocks, so a task blocked by its review already failed three rev
 ## Status
 
 Read the ledger and show, per task, its id, title, status, branch and PR, then the run's
-`runStatus` (`paused`: stopped by a usage limit, nothing blocked, ready for `/tasks-run resume`),
+`runStatus` (`paused`: stopped by a usage limit, ready for `/tasks-run resume`),
 `stopReason`, and whether a lock makes the run live. List every task with
 `needsAcceptance` true as needing acceptance, with the hint `/tasks-run retry <Tn>` once the user has one.
 Change nothing.
@@ -232,6 +233,8 @@ read the ledger once more and tell the user:
   for waiting tasks, reviewing the draft PRs, or taking over the integration branch
   `task/<topic>/integration` (from the result's `integration` worktree) into the project's own flow.
 - **Per task**: id, status, branch and PR (or "none").
+- **Warnings**: every entry of the result's `warnings`, such as a failed `git fetch` (the run then started
+  from older refs) or tasks with overlapping `files`. When it is empty, say nothing about warnings.
 - **Needs acceptance**: every task with `needsAcceptance` true, marked as needing an acceptance
   before `/tasks-run retry <Tn>` can run it.
 - **Cleanup**: when the result's `cleanup` is set (a finished run), pass on its hint: `/tasks-run cleanup`
@@ -241,7 +244,7 @@ read the ledger once more and tell the user:
 ## Paused runs
 
 A result with `paused: true` means agents stayed unavailable (most likely a usage limit) longer than
-the engine waited. The engine blocked nothing: the tasks it was driving are listed in the result's
+the engine waited. The pause itself blocked nothing: the tasks it was driving are listed in the result's
 pausedTasks and keep their ledger status, which the next `prepare` turns from `in_progress` back into
 `todo` (a `verified` task is merged then). Uncommitted work they left in their worktrees is handed to
 the next implementer.
@@ -255,14 +258,18 @@ the next implementer.
    `.lock` names another run (the result then has `locked: true`), run nothing and handle it as under
    "Live lock" before anything else in this section.
 2. **Report**: that the run paused because agents were unavailable, how long the engine waited (the
-   result's limitWaitedMinutes), the paused tasks, and that nothing was blocked.
-3. **Pick up.** Resume with `/tasks-run resume` once the limit has reset; the resumed run continues
-   from the ledger as it is, and waits again if the limit still holds. If this session has a tool that
-   schedules a message back into this same session (a one-shot scheduled task or a wakeup), schedule
-   `/tasks-run resume <ledger>` for 60 minutes later and say so; the user's go for the run covers it.
-   Schedule at most two such resumes in a row for one ledger: after the second paused result, schedule
-   nothing and tell the user to run `/tasks-run resume` once their limit has reset. Without such a
-   tool, tell the user that command.
+   result's limitWaitedMinutes), the paused tasks, and that the pause blocked
+   none of them. Tasks in the result's `blocked` failed before it: name them with
+   `/tasks-run retry <Tn>`.
+3. **Pick up.** When the run paused before any task started and the ledger has a `setup`, that
+   command may still be running in the integration worktree: resume only once it has ended. Resume with
+   `/tasks-run resume` once the limit has reset; the resumed run continues from the ledger as it is,
+   and waits again if the limit still holds. If this session has a tool that schedules a message back
+   into this same session (a one-shot scheduled task or a wakeup), schedule `/tasks-run resume
+   <ledger>` for 60 minutes later and say so; the user's go for the run covers it. Schedule at most two
+   such resumes in a row for one ledger: after the second paused result, schedule nothing and tell the
+   user to run `/tasks-run resume` once their limit has reset. Without such a tool, tell the user that
+   command.
 
 The session that reports this shares the subscription's limit, so this report may only come with the
 session's next turn. Nothing is lost meanwhile: the ledger resumes as it is.
@@ -289,7 +296,7 @@ its answer and ask.
    `<root>/.claude/worktrees/<topic>-integration` are not cleanup items. If the dry run lists it as
    removable while the user still needs it, run no cleanup and say why. Ask when you cannot tell.
 3. **List and ask.** Show every removable item, then every kept item with its reason (`dirty`,
-   `outside`, `pr open`, `unconfirmed: …`). Remove nothing before the user agrees to that list.
+   `outside`, `pr open`, `needed by <Tn>`, `unconfirmed: …`). Remove nothing before the user agrees to that list.
 4. **Remove.** Run `node "<helper>" cleanup "<ledger>"` and report its `removed` and `kept` lists.
    The helper removes only what it confirmed merged: a task branch whose tip is in the base branch,
    or whose recorded PR is merged at exactly that tip (a squash merge); a `-base` branch inside a

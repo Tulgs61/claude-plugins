@@ -26,10 +26,10 @@ test('merge of an already-merged task needs no verify.cmd on the base', t => {
 
 test('a whitespace-only verify.cmd on the base fails verify and merge with "verify.cmd is empty"', t => {
   const sb = sandbox(t, { tasks: [task('T1')] });
+  const prep = sb.ok('prepare', 'run-one'); // it is emptied during the run: prepare itself refuses it
   sb.commit(sb.repo, '.claude/verify.cmd', '  \n\t\n', 'empty verify.cmd');
   sb.git(sb.repo, 'push', '-q', 'origin', 'main');
 
-  const prep = sb.ok('prepare', 'run-one');
   const intHead = sb.sha(prep.integration, 'HEAD');
   const w = sb.ok('worktree', 'T1');
   sb.commit(w.worktree, 'a.txt', 'a\n');
