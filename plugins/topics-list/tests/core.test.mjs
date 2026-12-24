@@ -547,6 +547,14 @@ test('a deep code block with too much after it to check hides no entry', () => {
   }
 });
 
+test('a line separator other than a newline in a fence line does not make it inline code', () => {
+  for (const sep of ['\r', '\u2028', '\u2029']) {
+    for (const indent of ['  ', '    ']) {
+      assert.deepEqual(entries(`- [ ] a\n${indent}\`\`\`sh${sep}\`x\`\n${indent}y\n${indent}\`\`\`\n- [ ] b\n`), ['1 a', '2 b']);
+    }
+  }
+});
+
 test('a file full of deep fences, blank lines or backticks is still read quickly', () => {
   const fences = '    ```js\n';
   for (const lines of [fences.repeat(20000), '    ```\n    - [ ] x\n    ```\n'.repeat(20000), fences.repeat(499) + '\n'.repeat(1000000), `    ${'`'.repeat(500000)}a\`\n`]) {

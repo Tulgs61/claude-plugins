@@ -21,7 +21,7 @@ const { spawnSync } = require('node:child_process');
 const FILE_NAME = 'TOPICS.md';
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 // A fence at any depth, and what follows it: only one with nothing after it closes a block.
-const FENCE = /^ *(`{3,}(?![^`]*`)|~{3,})([^]*)/;
+const FENCE = /^ *(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})([^]*)/;
 // Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read.
 const MAX_SCAN = 500;
 const HOST = /^\w[\w.-]*$/;
@@ -109,7 +109,7 @@ function parse(text) {
       lines.push({ raw, block });
       return;
     }
-    const opening = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
+    const opening = /^ {0,3}(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       lines.push({ raw, block });
@@ -546,7 +546,7 @@ function baselineOf(handoverText) {
   let inSection = false;
   let value = null;
   for (const raw of String(handoverText ?? '').split(/\r?\n/)) {
-    const open = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
+    const open = /^ {0,3}(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';

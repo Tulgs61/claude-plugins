@@ -51,6 +51,7 @@ const FIXTURES = {
   deepOddFences: '- [x] a #1\n  - [x] b #2\n    ```\n    x\n    - [ ] c #3\n    ```\n    y\n    ```\n- [ ] d #4\n',
   deepManyEntries: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    - [x] y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
   deepLongTail: `- [x] a #1\n  - [x] b #2\n    \`\`\`\n    - [ ] c #3\n    \`\`\`\n${'    y\n'.repeat(600)}    \`\`\`\n- [ ] d #4\n`,
+  separatorInFence: '- [ ] a #1\n  ```sh\u2028`x`\n  y\n  ```\n- [ ] b #2\n',
   deepTooDeep: '- [ ] a #1\n      ```\n      - [ ] b #2\n      ```\nprose\n    ```\n    - [ ] c #3\n    ```\n',
   tickedParent: '- [x] Parent\n  - [ ] open child\n- [x] All done\n  - [x] done child\n',
   childTokens: '- [ ] Parent\n  - [ ] child #7\n    - [ ] grandchild !8 #7\n- [ ] Other #2\n',

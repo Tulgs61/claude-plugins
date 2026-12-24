@@ -10,7 +10,7 @@ export const MAX_DEPTH = 3;
 export const MAX_LINKS = 100;
 const ITEM = /^( *)([-*+]) \[([ xX])\](?: (.*))?$/;
 /** A fence at any depth, and what follows it: only one with nothing after it closes a block. */
-const FENCE = /^ *(`{3,}(?![^`]*`)|~{3,})([^]*)/;
+const FENCE = /^ *(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})([^]*)/;
 /** Entries and fences looked at to tell whether a code block nested deep is whole, so that a file full of fences stays quick to read. */
 const MAX_SCAN = 500;
 
@@ -132,7 +132,7 @@ export function parse(text) {
     }
     // Lines inside a fenced code block are text, whatever they look like. A fence closes only on a
     // line holding nothing but a fence of the same kind, at least as long.
-    const opening = /^ {0,3}(`{3,}(?![^`]*`)|~{3,})/.exec(raw);
+    const opening = /^ {0,3}(`{3,}(?![^`\r\u2028\u2029]*`)|~{3,})/.exec(raw);
     const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw);
     if (fence) {
       lines.push({ raw, eol: end, block });
