@@ -642,6 +642,7 @@ version `<version>` is tagged `<name>--v<version>`.
   as one nested under a topic already did. Before, an added entry could land inside the block, and removing
   the entry left half of the block behind (#67). A block that is never closed, or seems to have lost a fence,
   is still read as text, so it hides no entry after it.
+- Adding is refused where the new entry would make such a broken block look whole and hide an entry in it.
 - `prune` keeps a finished topic when a code block without its closing fence hides an open entry in it.
 
 ### [0.2.3] - 2026-12-24

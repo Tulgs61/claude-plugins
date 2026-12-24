@@ -68,6 +68,7 @@ function deepBlock(raws, from, limit) {
       whole = !inner && ind === indent;
     }
   }
+  if (entries && j === from + MAX_SCAN) whole = false; // there may be more fences
   if (end >= 0 && whole && after % 2 === 0) return { end, plain: -1 };
   return { end: -1, plain: end >= 0 ? j - 1 : -1 };
 }

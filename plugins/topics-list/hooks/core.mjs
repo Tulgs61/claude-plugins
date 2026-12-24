@@ -47,7 +47,7 @@ function split(lines, from) {
  * line like an entry in it, it must also look whole: no other fence inside, both fences indented alike, and an
  * even number of fences after it, up to the next entry or fence that is less indented (or a fence indented by
  * up to 3 spaces). If not, one fence is missing and any of them may be the odd one: those with its indentation
- * are text up to line `plain`. Only MAX_SCAN lines are looked at.
+ * are text up to line `plain`. Only MAX_SCAN lines are looked at; if that is not enough to tell, it is text.
  * @param {string[]} raws @param {number} from @param {number} limit
  */
 function deepBlock(raws, from, limit) {
@@ -78,6 +78,7 @@ function deepBlock(raws, from, limit) {
       whole = !inner && ind === indent;
     }
   }
+  if (entries && j === from + MAX_SCAN) whole = false; // there may be more fences
   if (end >= 0 && whole && after % 2 === 0) return { end, plain: -1 };
   return { end: -1, plain: end >= 0 ? j - 1 : -1 };
 }
@@ -320,9 +321,15 @@ const newItem = (doc, indent, bullet, text) => {
   return item;
 };
 
-const UNCLOSED = { error: `the new entry would land inside a code block: check that every code block in ${FILE_NAME} has its closing fence` };
-/** Whether the line at `at` still reads as an entry, not as text of an unclosed code block. @param {Doc} doc @param {number} at */
-const landed = (doc, at) => isItem(parse(serialize(doc)).lines[at]);
+const UNCLOSED = { error: `the new entry would land inside a code block, or hide another entry in one: check that every code block in ${FILE_NAME} has its closing fence` };
+/**
+ * Whether every entry still reads as one after an insert: the new one may be text of an unclosed code block, or
+ * make a block that lost a fence look whole. @param {Doc} doc
+ */
+const landed = doc => {
+  const now = parse(serialize(doc)).lines;
+  return doc.lines.every((l, i) => !isItem(l) || isItem(now[i]));
+};
 
 /**
  * Adds an entry as the last child of `parent` (a target), or as the last topic when no parent.
@@ -344,7 +351,7 @@ export function add(doc, { text, parent, expect }) {
     const indent = lLine ? lLine.indent : pLine.indent + 2;
     const at = subtreeEnd(doc, r.node.index) + 1;
     insert(doc, at, [newItem(doc, indent, lLine ? lLine.bullet : pLine.bullet, t)]);
-    if (!landed(doc, at)) return UNCLOSED;
+    if (!landed(doc)) return UNCLOSED;
     // An open child makes a ticked parent open again.
     if (pLine.done) {
       pLine.done = false;
@@ -357,7 +364,7 @@ export function add(doc, { text, parent, expect }) {
     const ref = /** @type {ItemLine} */ (doc.lines[lastTop.index]);
     const at = subtreeEnd(doc, lastTop.index) + 1;
     insert(doc, at, [newItem(doc, ref.indent, ref.bullet, t)]);
-    if (!landed(doc, at)) return UNCLOSED;
+    if (!landed(doc)) return UNCLOSED;
     return { ok: `added topic ${roots.length + 1} "${label(t)}"` };
   }
   // No items yet: append after the existing text, keeping one trailing newline.
@@ -365,7 +372,7 @@ export function add(doc, { text, parent, expect }) {
   if (!doc.lines.length) doc.lines.push({ raw: '# Topics', eol: doc.eol });
   for (const l of doc.lines) l.eol ||= doc.eol;
   doc.lines.push({ raw: '', eol: doc.eol }, newItem(doc, 0, '-', t), { raw: '', eol: '' });
-  if (!landed(doc, doc.lines.length - 2)) return UNCLOSED;
+  if (!landed(doc)) return UNCLOSED;
   return { ok: `added topic 1 "${label(t)}"` };
 }
 

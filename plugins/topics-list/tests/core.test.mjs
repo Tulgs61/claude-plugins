@@ -520,6 +520,21 @@ test('a deep fence takes no part of a block that is not as deep', () => {
   assert.deepEqual(entries(text), ['1 a', '1.1 b', '2 c']);
 });
 
+test('add is refused where it would make a broken code block look whole and hide an entry', () => {
+  // The first block lost its closing fence. An entry before the last one would leave an even number of fences.
+  const text = '- [ ] a\n  - [x] b\n    ```\n    x\n    - [ ] c\n    ```\nnpm run x\n    ```\n- [ ] d\n';
+  assert.deepEqual(entries(text), ['1 a', '1.1 b', '1.1.1 c', '2 d']);
+  assert.match(core.add(core.parse(text), { text: 'new', parent: '1' }).error, /code block/);
+  const next = edited(text, d => core.add(d, { text: 'new' }));
+  assert.deepEqual(entries(next), ['1 a', '1.1 b', '1.1.1 c', '2 d', '3 new']);
+});
+
+test('a deep code block with too many lines after it to check hides no entry', () => {
+  const text = `- [x] a\n  - [x] b\n    \`\`\`\n    x\n    - [ ] c\n    \`\`\`\n${'    y\n'.repeat(600)}    \`\`\`\n- [ ] d\n`;
+  assert.deepEqual(entries(text), ['1 a', '1.1 b', '1.1.1 c', '2 d']);
+  assert.equal(edited(text, core.prune), text);
+});
+
 test('a file full of deep fences is still read quickly', () => {
   for (const lines of ['    ```js\n', '    ```\n    - [ ] x\n    ```\n']) {
     const start = performance.now();
